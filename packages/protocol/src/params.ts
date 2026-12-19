@@ -1,5 +1,8 @@
-import { asRequestId, asSessionId, type RequestId, type SessionId, type UserInputAnswer, type UserInputDecision } from '@unagent/contracts';
+import { isAbsolute } from 'node:path';
+import { asRequestId, asSessionId, type McpServerConfig, type RequestId, type SessionHostOptions, type SessionId, type SessionMcpServer, type SessionSystemPrompt, type UserInputAnswer, type UserInputDecision } from '@unagent/contracts';
 import { RpcError } from './errors.ts';
+
+const MCP_SERVER_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
 /** Wire-boundary readers: validate types, ignore unknown fields. */
 export const paramsObject = (params: unknown): Record<string, unknown> => {
@@ -66,4 +69,125 @@ export const readUserInputDecision = (params: Record<string, unknown>, key = 'de
   if (outcome === 'answered') return { outcome, answer: answerFrom(decision.answer) };
   if (decision.reason === undefined) return { outcome };
   return { outcome, reason: readEnum(decision, 'reason', ['user', 'interrupted', 'resumed', 'unavailable'] as const) };
+};
+
+const readStringMap = (value: unknown, label: string): Record<string, string> => {
+  if (value === undefined) return {};
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new RpcError('invalid_params', `"${label}" must be an object of strings`);
+  }
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof v !== 'string') throw new RpcError('invalid_params', `"${label}.${k}" must be a string`);
+    out[k] = v;
+  }
+  return out;
+};
+
+const readSystemPrompt = (value: unknown): SessionSystemPrompt => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new RpcError('invalid_params', '"systemPrompt" must be an object');
+  }
+  const obj = value as Record<string, unknown>;
+  let replace: string | undefined;
+  if (obj.replace !== undefined) {
+    if (typeof obj.replace !== 'string') throw new RpcError('invalid_params', '"systemPrompt.replace" must be a string');
+    replace = obj.replace;
+  }
+  let append: string[] | undefined;
+  if (obj.append !== undefined) {
+    if (!Array.isArray(obj.append) || !obj.append.every((item): item is string => typeof item === 'string')) {
+      throw new RpcError('invalid_params', '"systemPrompt.append" must be an array of strings');
+    }
+    append = [...obj.append];
+  }
+  return {
+    ...(replace === undefined ? {} : { replace }),
+    ...(append === undefined ? {} : { append }),
+  };
+};
+
+const readOptionalAbsolutePath = (obj: Record<string, unknown>, key: string, label: string): string | undefined => {
+  if (obj[key] === undefined) return undefined;
+  const value = readString(obj, key);
+  if (!isAbsolute(value)) throw new RpcError('invalid_params', `"${label}.${key}" must be an absolute path`);
+  return value;
+};
+
+const readHttpMcpConfig = (obj: Record<string, unknown>, label: string): McpServerConfig => {
+  const url = readString(obj, 'url');
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new RpcError('invalid_params', `"${label}.url" must be a valid URL`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new RpcError('invalid_params', `"${label}.url" must use http or https`);
+  }
+  return { type: 'http', url, headers: readStringMap(obj.headers, `${label}.headers`) };
+};
+
+const readStdioMcpConfig = (obj: Record<string, unknown>, label: string): McpServerConfig => {
+  const command = readString(obj, 'command');
+  const rawArgs = obj.args ?? [];
+  if (!Array.isArray(rawArgs) || !rawArgs.every((item): item is string => typeof item === 'string')) {
+    throw new RpcError('invalid_params', `"${label}.args" must be an array of strings`);
+  }
+  const env = readStringMap(obj.env, `${label}.env`);
+  const cwd = readOptionalAbsolutePath(obj, 'cwd', label);
+  const dataDir = readOptionalAbsolutePath(obj, 'dataDir', label);
+  return {
+    type: 'stdio',
+    command,
+    args: [...rawArgs],
+    env,
+    ...(cwd === undefined ? {} : { cwd }),
+    ...(dataDir === undefined ? {} : { dataDir }),
+  };
+};
+
+const readMcpServerConfig = (value: unknown, label: string): McpServerConfig => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new RpcError('invalid_params', `"${label}" must be an object`);
+  }
+  const obj = value as Record<string, unknown>;
+  const type = readEnum(obj, 'type', ['stdio', 'http'] as const);
+  return type === 'http' ? readHttpMcpConfig(obj, label) : readStdioMcpConfig(obj, label);
+};
+
+const readMcpServers = (value: unknown): SessionMcpServer[] => {
+  if (!Array.isArray(value)) {
+    throw new RpcError('invalid_params', '"mcpServers" must be an array');
+  }
+  const seen = new Set<string>();
+  const servers: SessionMcpServer[] = [];
+  for (let i = 0; i < value.length; i += 1) {
+    const item = value[i];
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      throw new RpcError('invalid_params', `"mcpServers[${i}]" must be an object`);
+    }
+    const entry = item as Record<string, unknown>;
+    const name = readString(entry, 'name');
+    if (!MCP_SERVER_NAME.test(name)) {
+      throw new RpcError('invalid_params', `"mcpServers[${i}].name" must match ${MCP_SERVER_NAME.source}`);
+    }
+    if (seen.has(name)) {
+      throw new RpcError('invalid_params', `duplicate MCP server name "${name}" in "mcpServers"`);
+    }
+    seen.add(name);
+    servers.push({ name, config: readMcpServerConfig(entry.config, `mcpServers[${i}].config`) });
+  }
+  return servers;
+};
+
+/** Validates optional ephemeral host options on session.create / session.resume. */
+export const readSessionHostOptions = (params: Record<string, unknown>): SessionHostOptions | undefined => {
+  const systemPrompt = params.systemPrompt === undefined ? undefined : readSystemPrompt(params.systemPrompt);
+  const mcpServers = params.mcpServers === undefined ? undefined : readMcpServers(params.mcpServers);
+  if (systemPrompt === undefined && mcpServers === undefined) return undefined;
+  return {
+    ...(systemPrompt === undefined ? {} : { systemPrompt }),
+    ...(mcpServers === undefined ? {} : { mcpServers }),
+  };
 };

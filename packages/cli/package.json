@@ -4,7 +4,8 @@
   "description": "unAgent terminal coding agent — installable CLI (Rust/Ratatui TUI + Node daemon)",
   "type": "module",
   "bin": {
-    "unagent": "./dist/unagent.mjs"
+    "unagent": "./dist/unagent.mjs",
+    "unagent-daemon": "./dist/daemon.mjs"
   },
   "files": [
     "dist",

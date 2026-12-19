@@ -1,4 +1,4 @@
-import { HarnessError, PROMPT_CONTRACTS, SESSION_FORMAT_VERSION, WORKSPACE_CONTRACTS, type AgentCatalogView, type AgentKind, type AgentProfileSpec, type CallId, type ModelChoice, type ModelDirectory, type PromptBuilder, type SessionId, type SessionRuntimeConfig, type ToolDefinition, type ToolRegistry } from '@unagent/contracts';
+import { HarnessError, SESSION_FORMAT_VERSION, WORKSPACE_CONTRACTS, type AgentCatalogView, type AgentKind, type AgentProfileSpec, type CallId, type ModelChoice, type ModelDirectory, type SessionHostOptions, type SessionId, type SessionRuntimeConfig, type ToolDefinition, type ToolRegistry } from '@unagent/contracts';
 import { requireContract } from '../host/contracts.ts';
 import { loadPlugins } from '../host/plugin-host.ts';
 import { checkLoggedPluginEvents, runPluginRecovery } from '../host/plugin-events.ts';
@@ -14,12 +14,14 @@ import { layeredCommandRegistry } from '../commands/registry.ts';
 import { runWaterfall } from '../host/hooks.ts';
 import type { SessionModelResolution } from './directory.ts';
 import type { Composition, PreparedCatalog } from './catalog.ts';
+import { withRole, withSystemPrompt } from './prompt.ts';
 import { AgentTree, type ChildPlan } from './agent-tree.ts';
 import type { MountRegistry } from '../mounts/registry.ts';
 
 export interface CreateSessionOptions {
   cwd: string;
   profile?: string;
+  host?: SessionHostOptions;
 }
 
 /** Kernel-wide defaults, or a resolver that may reload operator settings for each new session. */
@@ -35,15 +37,6 @@ interface Lineage {
   /** Catalog entries it runs with, resolved: its launcher's for a subagent, its own for an agent; null is the default profile. */
   composition?: Composition | null;
 }
-
-/** Appends a subagent's role instructions to the system prompt it would otherwise get. */
-const withRole = (base: PromptBuilder | undefined, role: string): PromptBuilder => ({
-  contract: 'prompt@1',
-  build: async (cwd) => {
-    const prompt = base === undefined ? '' : await requireContract('prompt', base, PROMPT_CONTRACTS, ['build'], '').build(cwd);
-    return prompt === '' ? role : `${prompt}\n\n# Your role\n\n${role}`;
-  },
-});
 
 export class SessionManager {
   private readonly profile: Scope;
@@ -61,8 +54,8 @@ export class SessionManager {
   private readonly onModelChange: ((choice: ModelChoice, effort: string | null | undefined) => void) | undefined;
   /** Persisted [selected_model].reasoning_effort adopted by top-level sessions before their own switch. */
   private readonly initialEffort: string | undefined;
-  /** Shadows process-level services per session from its resolved config. */
-  private readonly provideSessionServices: ((scope: Scope, config: SessionConfig) => void | Promise<void>) | undefined;
+  /** Shadows process-level services per session from its resolved config and ephemeral host options. */
+  private readonly provideSessionServices: ((scope: Scope, config: SessionConfig, host?: SessionHostOptions) => void | Promise<void>) | undefined;
   /** Builds a fresh per-session model directory from the resolved config. */
   private readonly resolveSessionModels: ((args: { scope: Scope; config: SessionConfig; isNew: boolean }) => SessionModelResolution | undefined | Promise<SessionModelResolution | undefined>) | undefined;
   /** Resolves a fresh subagent catalog for a session. */
@@ -82,7 +75,7 @@ export class SessionManager {
     mounts: { registry: MountRegistry; tools: ReadonlySet<string> }, models?: ModelDirectory, defaultModel?: string, now: () => number = Date.now,
     onModelChange?: (choice: ModelChoice, effort: string | null | undefined) => void,
     initialEffort?: string,
-    provideSessionServices?: (scope: Scope, config: SessionConfig) => void | Promise<void>,
+    provideSessionServices?: (scope: Scope, config: SessionConfig, host?: SessionHostOptions) => void | Promise<void>,
     resolveSessionModels?: (args: { scope: Scope; config: SessionConfig; isNew: boolean }) => SessionModelResolution | undefined | Promise<SessionModelResolution | undefined>,
     resolveSessionCatalog?: (args: { scope: Scope; config: SessionConfig }) => PreparedCatalog | undefined | Promise<PreparedCatalog | undefined>,
     catalogToolsForView?: (view: AgentCatalogView) => ToolDefinition[],
@@ -128,7 +121,7 @@ export class SessionManager {
   }
 
   async create(options: CreateSessionOptions): Promise<Session> {
-    return this.open(options.cwd, options.profile ?? 'default', { depth: 0 });
+    return this.open(options.cwd, options.profile ?? 'default', { depth: 0 }, undefined, options.host);
   }
 
   /** Creates and starts a child session for a subagent call. See .agents/domains/kernel-runtime/index.md (agent tree). */
@@ -148,13 +141,13 @@ export class SessionManager {
     return { ...defaults, ...(snapshot ?? {}) };
   }
 
-  private async open(cwd: string, profile: string, lineage: Lineage, inheritedConfig?: SessionConfig): Promise<Session> {
+  private async open(cwd: string, profile: string, lineage: Lineage, inheritedConfig?: SessionConfig, host?: SessionHostOptions): Promise<Session> {
     const id = newSessionId();
     const config = inheritedConfig === undefined ? await this.resolveConfig() : { ...inheritedConfig };
     const store = this.profile.get('store');
     const handle = await store.create({ formatVersion: SESSION_FORMAT_VERSION, sessionId: id, createdAt: this.now() });
     const log = new EventLog(id, handle, [], this.now);
-    const session = await this.start(id, log, cwd, lineage, config);
+    const session = await this.start(id, log, cwd, lineage, config, host);
     await log.append({
       type: 'session/created', profile, cwd, runtimeConfig: { ...config },
       ...(lineage.parent === undefined ? {} : { parent: lineage.parent, name: lineage.name, depth: lineage.depth, tools: lineage.tools }),
@@ -186,7 +179,7 @@ export class SessionManager {
    * (recovery boundary; see .agents/domains/kernel-runtime/index.md). A session
    * already loaded in this process is returned as is.
    */
-  async resume(id: SessionId): Promise<{ session: Session; recovery: RecoveryResult | null }> {
+  async resume(id: SessionId, host?: SessionHostOptions): Promise<{ session: Session; recovery: RecoveryResult | null }> {
     const loaded = this.get(id);
     if (loaded !== undefined) return { session: loaded, recovery: null };
     const handle = await this.profile.get('store').open(id);
@@ -203,7 +196,7 @@ export class SessionManager {
       ...(created.name === undefined ? {} : { name: created.name }),
       ...(created.kind === undefined ? {} : { kind: created.kind }),
       composition: this.recompose(id, created.composition),
-    }, config);
+    }, config, host);
     const recovery = await recoverLog(log, stored.droppedBytes);
     await runPluginRecovery(log, session.scope, this.events, id);
     try {
@@ -252,7 +245,7 @@ export class SessionManager {
    * tools, then loads its model/capability plugins and role prompt. Plugins
    * loaded here are unloaded with the session.
    */
-  private async compose(scope: Scope, lineage: Lineage, baseTools: ToolRegistry): Promise<void> {
+  private async compose(scope: Scope, lineage: Lineage, baseTools: ToolRegistry, host?: SessionHostOptions): Promise<void> {
     const composition = lineage.composition ?? null;
     const extra = composition === null ? [] : [...(composition.model === null ? [] : [composition.model.plugin]), ...composition.add.flatMap((entry) => entry.plugins)];
     let registry: ToolRegistry = baseTools;
@@ -261,6 +254,7 @@ export class SessionManager {
     scope.provide('tools', registry);
     if (extra.length > 0) await loadPlugins(scope, extra);
     if (composition?.prompt != null) scope.provide('prompt', withRole(scope.tryGet('prompt'), composition.prompt));
+    if (host?.systemPrompt !== undefined) scope.provide('prompt', withSystemPrompt(scope.tryGet('prompt'), host.systemPrompt));
   }
 
   /** Resolves the model directory/default for one session, preferring a fresh per-session factory. */
@@ -284,7 +278,7 @@ export class SessionManager {
     };
   }
 
-  protected async start(id: SessionId, log: EventLog, cwd: string, lineage: Lineage, config: SessionConfig): Promise<Session> {
+  protected async start(id: SessionId, log: EventLog, cwd: string, lineage: Lineage, config: SessionConfig, host?: SessionHostOptions): Promise<Session> {
     const scope = this.profile.fork(id);
     // Session-local commands layered over the shared profile/root registry, so
     // cwd-scoped contributions (project skills) never leak into other sessions.
@@ -294,14 +288,14 @@ export class SessionManager {
     // with the scope; inherited profile tools remain visible but unwritable.
     const sessionTools = layeredToolRegistry(this.profile.get('tools'));
     try {
-      await this.compose(scope, lineage, sessionTools);
+      await this.compose(scope, lineage, sessionTools, host);
+      // Let the composition root shadow process-level services with this
+      // session's resolved config and ephemeral host options.
+      await this.provideSessionServices?.(scope, config, host);
     } catch (error) {
       await scope.dispose();
       throw error;
     }
-    // Let the composition root shadow process-level services with this
-    // session's resolved config (for example a fresh-settings approver).
-    await this.provideSessionServices?.(scope, config);
     let modelInit: { models?: ModelDirectory; defaultModel?: string };
     let sessionCatalog: PreparedCatalog;
     try {

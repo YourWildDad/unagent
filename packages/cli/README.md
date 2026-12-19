@@ -24,9 +24,10 @@ automatically (it needs the runtime third-party dependencies installed by npm).
 ```sh
 unagent [options] [session-id]
 unagent resume [session-id]
+unagent-daemon [--version] [--data-dir <path>] [--socket <path>] [--settings <path>] [--profile <path>]
 ```
 
-Run `unagent --help` for the built-in summary.
+Run `unagent --help` for the built-in summary. For headless or embedded clients (including Linux hosts without a bundled native TUI binary), run `unagent-daemon` directly and connect over the JSON-RPC 2.0 socket.
 
 ## CLI parameters
 

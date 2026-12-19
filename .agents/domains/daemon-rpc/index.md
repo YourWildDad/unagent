@@ -13,7 +13,7 @@ This domain owns the headless daemon (`apps/daemon`), its JSON-RPC contract and 
 
 | File / symbol | Responsibility |
 | --- | --- |
-| `apps/daemon/src/main.ts` | Executable entry. Root `package.json` maps `pnpm daemon` to `node apps/daemon/src/main.ts`; `apps/daemon/package.json` exposes bin `unagent-daemon` and export `./main`. Parses `--data-dir`, `--socket`, `--profile`, `--settings`; loads settings/profile; calls `createKernel` then `startServer`; SIGTERM/SIGINT run `server.close()` + `kernel.dispose()`. Default settings that are missing or fail model config start in setup mode instead of exiting (see below). |
+| `apps/daemon/src/main.ts` | Executable entry. Root `package.json` maps `pnpm daemon` to `node apps/daemon/src/main.ts`; `apps/daemon/package.json` and `packages/cli/package.json` expose bin `unagent-daemon` (and `./main`). Parses `--version` (prints `resolveCliVersion()` and exits 0), `--data-dir`, `--socket`, `--profile`, `--settings`; loads settings/profile; calls `createKernel` then `startServer`; SIGTERM/SIGINT run `server.close()` + `kernel.dispose()`. Default settings that are missing or fail model config start in setup mode instead of exiting (see below). |
 | `apps/daemon/src/setup.ts` | First-run setup controller: `setup.status` draft/status, OpenAI-compatible `/chat/completions` probe, validated TOML draft merge, `0600` temp-file + atomic rename save. |
 | `apps/daemon/src/setup-model.ts`, `setup-profile.ts` | Fail-closed `unagent-setup-model` provider and the minimal kernel profile (`store-jsonl`, `loop-default`, `context-default`, `workspace-local`, setup model) used while setup RPC is served. |
 | `apps/daemon/src/server.ts` | `startServer` / `DaemonServer`. Creates the socket dir (`0700`), refuses when `canConnect(socketPath)` already succeeds, removes only a stale socket path, `chmod 0600` the listener, and owns one shared `AttachmentRegistry`. Each socket gets `LineDecoder` -> `RpcPeer` -> `ClientConnection`. |
@@ -42,6 +42,8 @@ Default daemon startup (`--profile` is excluded) now stays alive when no valid m
 4. `ClientConnection` allows `initialize`, `setup.*`, and `daemon.shutdown` in setup mode. Every other method returns RPC error kind `setup_required` (`-32018`). Save returns `restartRequired: true`; the daemon does not exit itself. The TUI sends `daemon.shutdown`, waits for the endpoint to close, respawns/connects and initializes again; it repeats the wizard if the restarted daemon still reports `setupRequired`.
 
 The protocol changes are additive and do not bump `PROTOCOL_VERSION`: `setup.status`, `setup.test`, `setup.save`, `initialize.result.setupRequired`, the new `setup_required` error kind/code, and the `setup` capability. Existing `config_invalid` harness errors keep their prior wire mapping to `workspace_invalid` (`-32015`).
+
+Embedding hosts may also pass optional ephemeral `systemPrompt` (`{ replace?, append? }`) and `mcpServers` (`{ name, config }[]`) parameters to `session.create` and `session.resume` (advertised by capability `session.options`, without bumping `PROTOCOL_VERSION`). These options are validated by `readSessionHostOptions` in `packages/protocol/src/params.ts`, applied per session without mutating `settings.toml` or persisting into `session/created`, and per-session MCP servers run in a session-scoped `McpHub` (`attachSessionMcpServers` in `apps/daemon/src/session-mcp.ts`) that closes when the session scope disposes.
 
 ## RPC method vertical slice
 

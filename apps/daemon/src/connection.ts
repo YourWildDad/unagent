@@ -10,6 +10,7 @@ import {
   readEnum,
   readInteger,
   readRequestId,
+  readSessionHostOptions,
   readSessionId,
   readString,
   readUserInputDecision,
@@ -20,7 +21,7 @@ import {
 } from '@unagent/protocol';
 import type { SetupController } from './setup.ts';
 
-export const SERVER_CAPABILITIES: Capability[] = ['session.resume', 'session.resync', 'approval.multi-client', 'user-input', 'daemon.control', 'commands', 'agent.send'];
+export const SERVER_CAPABILITIES: Capability[] = ['session.resume', 'session.resync', 'session.options', 'approval.multi-client', 'user-input', 'daemon.control', 'commands', 'agent.send'];
 
 /** What the process that owns the server lets clients see and do. */
 export interface DaemonControl {
@@ -157,11 +158,14 @@ export class ClientConnection {
     'session.create': async (params) => {
       const cwd = readString(params, 'cwd');
       if (!isAbsolute(cwd)) throw new RpcError('invalid_params', '"cwd" must be an absolute path');
-      return this.attach(await this.kernel.bus.create(this.principal, cwd), 0);
+      const host = readSessionHostOptions(params);
+      return this.attach(await this.kernel.bus.create(this.principal, cwd, host), 0);
     },
     'session.attach': (params) => this.attach(this.kernel.bus.read(this.principal, readSessionId(params)), readInteger(params, 'afterSeq', 0)),
-    'session.resume': async (params) =>
-      this.attach(await this.kernel.bus.resume(this.principal, readSessionId(params)), readInteger(params, 'afterSeq', 0)),
+    'session.resume': async (params) => {
+      const host = readSessionHostOptions(params);
+      return this.attach(await this.kernel.bus.resume(this.principal, readSessionId(params), host), readInteger(params, 'afterSeq', 0));
+    },
     'session.resync': (params) => this.attach(this.kernel.bus.read(this.principal, readSessionId(params)), 0, true),
     'session.list': async (params) => {
       const sessions = await this.kernel.profile.get('store').summaries();

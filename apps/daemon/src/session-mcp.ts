@@ -1,7 +1,37 @@
-import type { McpHub, McpServerSpec } from '@unagent/contracts';
+import type { McpHub, McpServerSpec, SessionMcpServer } from '@unagent/contracts';
 import type { Scope } from '@unagent/kernel';
-import { SETTINGS_OWNER, syncMcpTools } from '@unagent/plugin-mcp-client';
+import { createMcpHub, SETTINGS_OWNER, syncMcpTools, type McpHubOptions } from '@unagent/plugin-mcp-client';
 import { applyEnvOverrides, loadSettings } from './settings.ts';
+
+/** Owner tag for ephemeral MCP servers attached directly to one session via RPC. */
+export const SESSION_MCP_OWNER = 'session';
+
+/**
+ * Connects per-session host-supplied MCP servers in a dedicated hub bound to
+ * `scope`, syncs their tools into the session's private tool registry, and
+ * tears down both tool registrations and server connections when the session
+ * scope disposes. Never touches `settings.toml` or other sessions.
+ */
+export const attachSessionMcpServers = async (
+  scope: Scope,
+  home: string,
+  servers: readonly SessionMcpServer[],
+  hubOptions?: Omit<McpHubOptions, 'home'>,
+): Promise<void> => {
+  if (servers.length === 0) return;
+  const hub = createMcpHub({ home, ...hubOptions });
+  const sync = syncMcpTools(hub, scope.get('tools'));
+  scope.defer(async () => {
+    sync.dispose();
+    await hub.close();
+  });
+  const specs: McpServerSpec[] = servers.map(({ name, config }) => ({
+    name,
+    owner: SESSION_MCP_OWNER,
+    config,
+  }));
+  await hub.setServers(SESSION_MCP_OWNER, specs);
+};
 
 /**
  * Builds the per-session MCP hook for the daemon.

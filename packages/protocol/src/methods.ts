@@ -1,10 +1,10 @@
-import type { ApprovalScope, CommandInfo, CommandResult, CompactProgress, InputId, RequestId, SessionEvent, SessionId, SessionInfo, SessionSnapshot, SessionSummary, SessionView, AgentRef, AgentStatus, TurnId, UserInputDecision } from '@unagent/contracts';
+import type { ApprovalScope, CommandInfo, CommandResult, CompactProgress, InputId, RequestId, SessionEvent, SessionId, SessionInfo, SessionMcpServer, SessionSnapshot, SessionSummary, SessionSystemPrompt, SessionView, AgentRef, AgentStatus, TurnId, UserInputDecision } from '@unagent/contracts';
 
 export const PROTOCOL_VERSION = 1;
 export const SUPPORTED_VERSIONS: readonly number[] = [1];
 
 /** Capabilities a server may announce; clients ignore ones they do not know. */
-export type Capability = 'session.resume' | 'session.resync' | 'approval.multi-client' | 'user-input' | 'daemon.control' | 'commands' | 'agent.send' | 'setup';
+export type Capability = 'session.resume' | 'session.resync' | 'session.options' | 'approval.multi-client' | 'user-input' | 'daemon.control' | 'commands' | 'agent.send' | 'setup';
 
 /** What a daemon reports about itself; fields after `name` are optional so older daemons still parse. */
 export interface ServerInfo {
@@ -95,9 +95,24 @@ export interface Methods {
   'setup.status': { params: Record<string, never>; result: SetupStatusResult };
   'setup.test': { params: { draft: SetupDraft }; result: SetupTestResult };
   'setup.save': { params: { draft: SetupDraft }; result: SetupSaveResult };
-  'session.create': { params: { cwd: string }; result: AttachResult };
+  'session.create': {
+    params: {
+      cwd: string;
+      systemPrompt?: SessionSystemPrompt;
+      mcpServers?: SessionMcpServer[];
+    };
+    result: AttachResult;
+  };
   'session.attach': { params: { sessionId: SessionId; afterSeq: number }; result: AttachResult };
-  'session.resume': { params: { sessionId: SessionId; afterSeq: number }; result: AttachResult };
+  'session.resume': {
+    params: {
+      sessionId: SessionId;
+      afterSeq: number;
+      systemPrompt?: SessionSystemPrompt;
+      mcpServers?: SessionMcpServer[];
+    };
+    result: AttachResult;
+  };
   'session.resync': { params: { sessionId: SessionId; afterSeq: number }; result: AttachResult };
   /** Historical sessions for `unagent resume` without an id; cwd optionally filters the list. */
   'session.list': { params: { cwd?: string }; result: { sessions: SessionSummary[] } };

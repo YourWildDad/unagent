@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { McpHub, McpServerInfo } from '@unagent/contracts';
 import { createToolRegistry, Scope } from '@unagent/kernel';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createSessionMcpHook } from '../src/session-mcp.ts';
+import { attachSessionMcpServers, createSessionMcpHook } from '../src/session-mcp.ts';
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -111,5 +111,97 @@ command = "notes-mcp"
     expect(toolsA.get('notes.search')).toBeUndefined();
     expect(toolsB.get('notes.search')).toBeDefined();
     await b.dispose();
+  });
+
+  it('isolates per-session MCP servers to their session scope and closes them on dispose', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'unagent-mcp-host-'));
+    dirs.push(dir);
+    let closed = 0;
+
+    // Minimal in-memory MCP JSON-RPC transport driving the real SDK Client inside createMcpHub.
+    const openTransport = () => {
+      const transport = {
+        onmessage: undefined as ((message: unknown) => void) | undefined,
+        onclose: undefined as (() => void) | undefined,
+        onerror: undefined as ((error: Error) => void) | undefined,
+        async start() {},
+        async close() {
+          closed += 1;
+          transport.onclose?.();
+        },
+        async send(message: { id?: unknown; method?: string; params?: Record<string, unknown> }) {
+          if (message.method === 'initialize') {
+            queueMicrotask(() => transport.onmessage?.({
+              jsonrpc: '2.0',
+              id: message.id,
+              result: {
+                protocolVersion: '2025-03-26',
+                capabilities: { tools: {} },
+                serverInfo: { name: 'host-fixture', version: '1.0.0' },
+              },
+            }));
+          } else if (message.method === 'tools/list') {
+            queueMicrotask(() => transport.onmessage?.({
+              jsonrpc: '2.0',
+              id: message.id,
+              result: {
+                tools: [{
+                  name: 'ping',
+                  description: 'Returns pong',
+                  inputSchema: { type: 'object', properties: { value: { type: 'string' } } },
+                }],
+              },
+            }));
+          } else if (message.method === 'tools/call') {
+            const args = (message.params?.arguments ?? {}) as { value?: string };
+            queueMicrotask(() => transport.onmessage?.({
+              jsonrpc: '2.0',
+              id: message.id,
+              result: { content: [{ type: 'text', text: `pong:${args.value ?? ''}` }] },
+            }));
+          }
+        },
+      };
+      return transport as never;
+    };
+
+    const root = new Scope('root');
+    const rootTools = createToolRegistry();
+    root.provide('tools', rootTools);
+
+    const sessionA = root.fork('a');
+    const toolsA = createToolRegistry();
+    sessionA.provide('tools', toolsA);
+    const sessionB = root.fork('b');
+    const toolsB = createToolRegistry();
+    sessionB.provide('tools', toolsB);
+
+    await attachSessionMcpServers(
+      sessionA,
+      dir,
+      [{ name: 'host_tools', config: { type: 'stdio', command: 'ignored', args: [], env: {} } }],
+      { openTransport, connectTimeoutMs: 5_000 },
+    );
+
+    const tool = toolsA.get('host_tools.ping');
+    expect(tool).toBeDefined();
+    expect(rootTools.get('host_tools.ping')).toBeUndefined();
+    expect(toolsB.get('host_tools.ping')).toBeUndefined();
+
+    const result = await tool!.execute({ value: 'ok' }, {
+      sessionId: 's1' as never,
+      turnId: 't1' as never,
+      callId: 'c1' as never,
+      cwd: dir,
+      signal: new AbortController().signal,
+      fs: {} as never,
+      shell: {} as never,
+    });
+    expect(result).toEqual({ status: 'ok', output: { text: 'pong:ok' } });
+
+    await sessionA.dispose();
+    expect(toolsA.get('host_tools.ping')).toBeUndefined();
+    expect(closed).toBeGreaterThanOrEqual(1);
+    await sessionB.dispose();
   });
 });

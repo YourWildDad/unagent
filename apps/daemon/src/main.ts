@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { isHarnessError, type ModelChoice, type PluginEntry } from '@unagent/contracts';
+import { isHarnessError, type ModelChoice, type PluginEntry, type SessionHostOptions } from '@unagent/contracts';
 import { MEMORY_TOOL_NAMES } from '@unagent/plugin-memory-local';
 import { createKernel, type AgentCatalog, type ModelEntrySpec, type SessionConfig } from '@unagent/kernel';
 import { readFile } from 'node:fs/promises';
@@ -14,7 +14,7 @@ import { applyEnvOverrides, loadSettings, type Settings } from './settings.ts';
 import { restartRequiredSettingsHash } from './settings-policy.ts';
 import { sessionConfigFromSettings } from './session-settings.ts';
 import { provideApprovalSession } from './session-services.ts';
-import { createSessionMcpHook } from './session-mcp.ts';
+import { attachSessionMcpServers, createSessionMcpHook } from './session-mcp.ts';
 import { createSessionCatalogResolver } from './session-catalog.ts';
 import { resolveCliVersion } from './version.ts';
 import { createModelDiscovery, createSessionModelResolver } from './session-models.ts';
@@ -28,8 +28,14 @@ const { values } = parseArgs({
     socket: { type: 'string' },
     profile: { type: 'string' },
     settings: { type: 'string' },
+    version: { type: 'boolean' },
   },
 });
+
+if (values.version === true) {
+  console.log(await resolveCliVersion());
+  process.exit(0);
+}
 
 const exitWith = (message: string): never => {
   console.error(`unagent-daemon: ${message}`);
@@ -166,9 +172,16 @@ const resolveSessionCatalog =
     ? undefined
     : createSessionCatalogResolver(settingsFile, modelDiscovery);
 const extraBaseToolNames = setupMode || values.profile !== undefined ? undefined : () => [...MEMORY_TOOL_NAMES];
-const provideSessionServices = async (scope: Parameters<typeof provideApprovalSession>[0], config: Parameters<typeof provideApprovalSession>[1]): Promise<void> => {
+const provideSessionServices = async (
+  scope: Parameters<typeof provideApprovalSession>[0],
+  config: Parameters<typeof provideApprovalSession>[1],
+  host?: SessionHostOptions,
+): Promise<void> => {
   await provideApprovalSession(scope, config);
   await provideSessionMcp?.(scope);
+  if (host?.mcpServers !== undefined && host.mcpServers.length > 0) {
+    await attachSessionMcpServers(scope, dataDir, host.mcpServers);
+  }
 };
 const kernelOptions = setupMode
   ? { plugins }

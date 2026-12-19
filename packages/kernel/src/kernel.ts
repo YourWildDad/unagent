@@ -1,4 +1,4 @@
-import { MULTIAGENT_CONTRACTS, type AgentCatalogView, type ModelChoice, type MountablePlugin, type PluginEntry, type ToolDefinition } from '@unagent/contracts';
+import { MULTIAGENT_CONTRACTS, type AgentCatalogView, type ModelChoice, type MountablePlugin, type PluginEntry, type SessionHostOptions, type ToolDefinition } from '@unagent/contracts';
 import { requireContract } from './host/contracts.ts';
 import { CommandBus } from './bus/command-bus.ts';
 import { createCommandRegistry } from './commands/registry.ts';
@@ -42,7 +42,7 @@ export interface KernelOptions {
    * example an approver built from that session's fresh settings) without the
    * kernel knowing about any plugin.
    */
-  provideSessionServices?: (scope: Scope, config: SessionConfig) => void | Promise<void>;
+  provideSessionServices?: (scope: Scope, config: SessionConfig, host?: SessionHostOptions) => void | Promise<void>;
   /**
    * Builds the model directory (and may shadow `model` in the session scope)
    * from that session's fresh settings. When absent the kernel-wide startup

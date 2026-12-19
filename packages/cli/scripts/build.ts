@@ -44,10 +44,12 @@ await build({
   format: 'esm',
   platform: 'node',
   target: 'node20',
+  banner: { js: '#!/usr/bin/env node' },
   plugins: [externalThirdParty],
   logLevel: 'info',
   legalComments: 'none',
 });
+chmodSync(join(dist, 'daemon.mjs'), 0o755);
 
 console.log('[cli] bundling plugin-runner child -> dist/child.mjs');
 await build({

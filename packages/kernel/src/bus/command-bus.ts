@@ -1,4 +1,4 @@
-import { HarnessError, type ApprovalScope, type CommandInfo, type CommandResult, type InputId, type RequestId, type SessionHandle, type SessionId, type UserInputDecision } from '@unagent/contracts';
+import { HarnessError, type ApprovalScope, type CommandInfo, type CommandResult, type InputId, type RequestId, type SessionHandle, type SessionHostOptions, type SessionId, type UserInputDecision } from '@unagent/contracts';
 import { appendPluginEvent } from '../host/plugin-events.ts';
 import type { PluginEventRegistry } from '../host/profile-check.ts';
 import type { Scope } from '../host/scope.ts';
@@ -28,9 +28,9 @@ export class CommandBus {
     this.events = events;
   }
 
-  create(principal: Principal, cwd: string): Promise<Session> {
+  create(principal: Principal, cwd: string, host?: SessionHostOptions): Promise<Session> {
     this.require(principal, 'device.create');
-    return this.sessions.create({ cwd });
+    return this.sessions.create({ cwd, ...(host === undefined ? {} : { host }) });
   }
 
   read(principal: Principal, sessionId: SessionId): Session {
@@ -39,9 +39,9 @@ export class CommandBus {
   }
 
   /** Loads (and recovers) a stored session, or returns the live one. */
-  async resume(principal: Principal, sessionId: SessionId): Promise<Session> {
+  async resume(principal: Principal, sessionId: SessionId, host?: SessionHostOptions): Promise<Session> {
     this.require(principal, 'session.read');
-    return (await this.sessions.resume(sessionId)).session;
+    return (await this.sessions.resume(sessionId, host)).session;
   }
 
   submit(principal: Principal, sessionId: SessionId, text: string): Promise<InputId> {
