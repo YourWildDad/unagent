@@ -24,4 +24,6 @@ export interface SessionMcpServer {
 export interface SessionHostOptions {
   systemPrompt?: SessionSystemPrompt;
   mcpServers?: readonly SessionMcpServer[];
+  /** Extra absolute skill root directories exposed only to this session. */
+  skillDirs?: readonly string[];
 }

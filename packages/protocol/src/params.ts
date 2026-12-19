@@ -181,13 +181,30 @@ const readMcpServers = (value: unknown): SessionMcpServer[] => {
   return servers;
 };
 
+const readSkillDirs = (value: unknown): string[] => {
+  if (!Array.isArray(value)) {
+    throw new RpcError('invalid_params', '"skillDirs" must be an array of absolute paths');
+  }
+  const out: string[] = [];
+  for (let i = 0; i < value.length; i += 1) {
+    const entry = value[i];
+    if (typeof entry !== 'string' || entry === '' || !isAbsolute(entry)) {
+      throw new RpcError('invalid_params', `"skillDirs[${i}]" must be an absolute path`);
+    }
+    out.push(entry);
+  }
+  return out;
+};
+
 /** Validates optional ephemeral host options on session.create / session.resume. */
 export const readSessionHostOptions = (params: Record<string, unknown>): SessionHostOptions | undefined => {
   const systemPrompt = params.systemPrompt === undefined ? undefined : readSystemPrompt(params.systemPrompt);
   const mcpServers = params.mcpServers === undefined ? undefined : readMcpServers(params.mcpServers);
-  if (systemPrompt === undefined && mcpServers === undefined) return undefined;
+  const skillDirs = params.skillDirs === undefined ? undefined : readSkillDirs(params.skillDirs);
+  if (systemPrompt === undefined && mcpServers === undefined && skillDirs === undefined) return undefined;
   return {
     ...(systemPrompt === undefined ? {} : { systemPrompt }),
     ...(mcpServers === undefined ? {} : { mcpServers }),
+    ...(skillDirs === undefined ? {} : { skillDirs }),
   };
 };

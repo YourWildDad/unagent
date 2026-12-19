@@ -1,12 +1,12 @@
 import { resolve } from 'node:path';
-import { configObject, configString, definePlugin, type McpServerSpec } from '@unagent/contracts';
+import { configObject, configString, definePlugin, type McpServerSpec, type SessionId } from '@unagent/contracts';
 import { skillCommandDefinition, syncCommands } from './commands.ts';
 import { createSkillCommand } from './create-skill.ts';
 import { registerGlobalSkills } from './global-skills.ts';
 import { PackageManager } from './manager.ts';
 import { createPluginCommand } from './menus.ts';
-import { registerProjectSkills } from './project-skills.ts';
-import { createSkillTool, skillsSection } from './skills.ts';
+import { registerProjectSkills, registerSkills } from './project-skills.ts';
+import { createSkillTool, discoverExtraSkills, readExtraSkillDirs, skillsSection } from './skills.ts';
 
 export { PackageManager, type CatalogEntry } from './manager.ts';
 export { parseFrontmatter } from './frontmatter.ts';
@@ -36,13 +36,24 @@ export const packagesLocal = definePlugin<PackagesLocalConfig>({
   },
   async apply(ctx, config) {
     const manager = new PackageManager(config.home);
+    const sessionSkillDirs = new Map<SessionId, readonly string[]>();
     const commands = ctx.get('commands');
     const packageCommands = syncCommands(manager, commands);
-    ctx.effect(() => ctx.get('tools').register(createSkillTool(manager, config.home)));
+    ctx.effect(() => () => sessionSkillDirs.clear());
+    ctx.effect(() => ctx.get('tools').register(createSkillTool(manager, config.home, (sessionId) => sessionSkillDirs.get(sessionId))));
     ctx.effect(() => commands.register(createPluginCommand(manager)));
     ctx.effect(() => commands.register(createSkillCommand(config.home)));
-    ctx.section((input) => skillsSection(manager, input.cwd, config.home));
+    ctx.section((input) => skillsSection(manager, input.cwd, config.home, readExtraSkillDirs(input.session?.settings)));
+    ctx.on('session/event', (event) => {
+      if (event.type === 'session/closed') sessionSkillDirs.delete(event.sessionId);
+    });
     ctx.hook('session/ready', async (input, next) => {
+      const extraDirs = readExtraSkillDirs(input.pluginSettings);
+      if (extraDirs.length > 0) {
+        sessionSkillDirs.set(input.sessionId, extraDirs);
+        const extraSkills = await discoverExtraSkills(extraDirs).catch(() => []);
+        registerSkills(input.commands, extraSkills, skillCommandDefinition);
+      }
       await registerProjectSkills(input.commands, input.cwd, skillCommandDefinition).catch(() => undefined);
       await registerGlobalSkills(input.commands, config.home, skillCommandDefinition).catch(() => undefined);
       await next(input);

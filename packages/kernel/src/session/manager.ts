@@ -14,7 +14,7 @@ import { layeredCommandRegistry } from '../commands/registry.ts';
 import { runWaterfall } from '../host/hooks.ts';
 import type { SessionModelResolution } from './directory.ts';
 import type { Composition, PreparedCatalog } from './catalog.ts';
-import { withRole, withSystemPrompt } from './prompt.ts';
+import { withHostPluginSettings, withRole, withSystemPrompt } from './prompt.ts';
 import { AgentTree, type ChildPlan } from './agent-tree.ts';
 import type { MountRegistry } from '../mounts/registry.ts';
 
@@ -279,6 +279,7 @@ export class SessionManager {
   }
 
   protected async start(id: SessionId, log: EventLog, cwd: string, lineage: Lineage, config: SessionConfig, host?: SessionHostOptions): Promise<Session> {
+    const effectiveConfig = withHostPluginSettings(config, host);
     const scope = this.profile.fork(id);
     // Session-local commands layered over the shared profile/root registry, so
     // cwd-scoped contributions (project skills) never leak into other sessions.
@@ -291,7 +292,7 @@ export class SessionManager {
       await this.compose(scope, lineage, sessionTools, host);
       // Let the composition root shadow process-level services with this
       // session's resolved config and ephemeral host options.
-      await this.provideSessionServices?.(scope, config, host);
+      await this.provideSessionServices?.(scope, effectiveConfig, host);
     } catch (error) {
       await scope.dispose();
       throw error;
@@ -299,11 +300,11 @@ export class SessionManager {
     let modelInit: { models?: ModelDirectory; defaultModel?: string };
     let sessionCatalog: PreparedCatalog;
     try {
-      modelInit = await this.resolveModelInit(scope, config, log);
+      modelInit = await this.resolveModelInit(scope, effectiveConfig, log);
       // Fresh per-session subagent catalog (new presets/capabilities) when the
       // composition root supplies one. The catalog tools are rebuilt from this
       // view into the session layer so their schemas enumerate the fresh entries.
-      sessionCatalog = (await this.resolveSessionCatalog?.({ scope, config })) ?? this.catalog;
+      sessionCatalog = (await this.resolveSessionCatalog?.({ scope, config: effectiveConfig })) ?? this.catalog;
     } catch (error) {
       await scope.dispose();
       throw error;
@@ -328,7 +329,7 @@ export class SessionManager {
           cwd: workspace.root,
           commands: scope.get('commands'),
           tools: scope.get('tools'),
-          pluginSettings: config.pluginSettings,
+          pluginSettings: effectiveConfig.pluginSettings,
         },
         async () => undefined,
       );
@@ -337,7 +338,7 @@ export class SessionManager {
     }
     // `spawn` runs only after construction, so the closure never sees an unassigned binding.
     const session: Session = new Session({
-      id, scope, log, cwd: workspace.root, workspace, config, now: this.now,
+      id, scope, log, cwd: workspace.root, workspace, config: effectiveConfig, now: this.now,
       depth: lineage.depth, ...(lineage.tools === undefined ? {} : { tools: lineage.tools }),
       ...(lineage.name === undefined ? {} : { name: lineage.name }),
       teamTools: this.teamTools,

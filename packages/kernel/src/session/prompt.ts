@@ -1,5 +1,6 @@
-import { PROMPT_CONTRACTS, type PromptBuilder, type SessionSystemPrompt } from '@unagent/contracts';
+import { PROMPT_CONTRACTS, type PromptBuilder, type SessionHostOptions, type SessionSystemPrompt } from '@unagent/contracts';
 import { requireContract } from '../host/contracts.ts';
+import type { SessionConfig } from './config.ts';
 
 /** Appends a subagent's role instructions to the system prompt it would otherwise get. */
 export const withRole = (base: PromptBuilder | undefined, role: string): PromptBuilder => ({
@@ -26,3 +27,20 @@ export const withSystemPrompt = (base: PromptBuilder | undefined, override: Sess
     return prompt;
   },
 });
+
+/** Merges ephemeral host skill directories into in-memory session pluginSettings without mutating persisted config. */
+export const withHostPluginSettings = (config: SessionConfig, host?: SessionHostOptions): SessionConfig => {
+  const skillDirs = host?.skillDirs;
+  if (skillDirs === undefined || skillDirs.length === 0) return config;
+  const existing = config.pluginSettings?.['packages-local'];
+  const existingSlice = typeof existing === 'object' && existing !== null && !Array.isArray(existing)
+    ? existing as Record<string, unknown>
+    : {};
+  return {
+    ...config,
+    pluginSettings: {
+      ...(config.pluginSettings ?? {}),
+      'packages-local': { ...existingSlice, extraSkillDirs: [...skillDirs] },
+    },
+  };
+};

@@ -100,6 +100,7 @@ export interface Methods {
       cwd: string;
       systemPrompt?: SessionSystemPrompt;
       mcpServers?: SessionMcpServer[];
+      skillDirs?: string[];
     };
     result: AttachResult;
   };
@@ -110,6 +111,7 @@ export interface Methods {
       afterSeq: number;
       systemPrompt?: SessionSystemPrompt;
       mcpServers?: SessionMcpServer[];
+      skillDirs?: string[];
     };
     result: AttachResult;
   };
