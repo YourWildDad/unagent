@@ -35,6 +35,12 @@ export interface SessionConfig {
   approvalBaseline: ApprovalPolicyConfig | null;
   /** Default reasoning effort for a fresh top-level session; optional. */
   initialEffort?: string;
+  /**
+   * Tool presentation a fresh session starts with, from
+   * `[agent] default_presentation`. Absent keeps the native default; a logged
+   * `presentation/changed` event overrides it on resume.
+   */
+  defaultPresentation?: 'native' | 'code' | 'auto';
   /** Session-scoped plugin settings slices keyed by plugin name. */
   pluginSettings?: Record<string, unknown>;
 }

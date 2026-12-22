@@ -56,6 +56,12 @@ export interface SessionRuntimeConfig {
   /** Default reasoning effort for fresh top-level sessions, fixed at creation. */
   initialEffort?: string;
   /**
+   * Tool presentation a fresh session starts with, seeded from
+   * `[agent] default_presentation`; absent means native. A logged
+   * `presentation/changed` (the `/code` command) always wins on replay.
+   */
+  defaultPresentation?: ToolPresentation;
+  /**
    * Session-scoped settings slices for prompt/section plugins keyed by plugin
    * name (for example `memory-local`). Generic and JSON-safe; plugins validate
    * their own slice.

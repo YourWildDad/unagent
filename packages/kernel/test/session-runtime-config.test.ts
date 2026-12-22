@@ -143,4 +143,19 @@ describe('per-session runtime config (Codex-style fresh settings)', () => {
     expect(resumed.runtimeConfig.maxSteps).toBe(3);
     expect(resumed.info().approval?.mode).toBe('allow-all');
   });
+
+  it('seeds presentation from defaultPresentation and lets a logged switch win on resume', async () => {
+    const store = new MemorySessionStore();
+    const first = await boot({ store, session: { defaultPresentation: 'code' } });
+    const session = await first.kernel.sessions.create({ cwd: '/w' });
+    expect(session.presentation()).toBe('code');
+    expect(session.info().presentation).toBe('code');
+    // The settings seed is not a user event; a switch is what resume replays.
+    expect(session.log.events.filter((event) => event.type === 'presentation/changed')).toHaveLength(0);
+    await session.setPresentation('native', 'test');
+
+    const second = await boot({ store, session: { defaultPresentation: 'code' } });
+    const { session: resumed } = await second.kernel.sessions.resume(session.id);
+    expect(resumed.presentation()).toBe('native');
+  });
 });

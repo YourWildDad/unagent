@@ -26,6 +26,7 @@ export const sessionConfigFromSettings = (settings: Settings): Partial<SessionCo
     ...(settings.approval.fsScope === undefined ? {} : { fsScope: settings.approval.fsScope }),
   },
   ...(settings.selectedEffort === undefined ? {} : { initialEffort: settings.selectedEffort }),
+  ...(settings.defaultPresentation === undefined ? {} : { defaultPresentation: settings.defaultPresentation }),
   ...(settings.steer?.envelope === undefined ? {} : { steerEnvelope: settings.steer.envelope }),
   // Session-scoped slice consumed by the memory-local prompt section and the
   // per-session tool hook. The store and scheduler stay process-level.

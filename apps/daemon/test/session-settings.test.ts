@@ -18,6 +18,14 @@ describe('sessionConfigFromSettings', () => {
     expect(Object.keys(absent).sort()).toEqual(['approvalBaseline', 'maxContextTokens', 'pluginSettings']);
   });
 
+  it('maps [agent] default_presentation to defaultPresentation and omits it when unset', () => {
+    const code = sessionConfigFromSettings(parse(`${MODEL}\n[agent]\ndefault_presentation = "code"\n`));
+    expect(code.defaultPresentation).toBe('code');
+    const absent = sessionConfigFromSettings(parse(MODEL));
+    expect(absent.defaultPresentation).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(absent, 'defaultPresentation')).toBe(false);
+  });
+
   it.each(['ask', 'read-only', 'allow-all'])('maps approval mode "%s" plus lists into approvalBaseline', (mode) => {
     const result = sessionConfigFromSettings(parse(`${MODEL}
 [approval]

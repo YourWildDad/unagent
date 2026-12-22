@@ -162,6 +162,15 @@ export const latestPresentation = (events: readonly SessionEvent[]): 'native' | 
   return undefined;
 };
 
+/**
+ * Presentation a session starts with: a logged `/code` choice wins on replay,
+ * then the operator `default_presentation` seed, then the native default.
+ */
+export const initialPresentation = (
+  events: readonly SessionEvent[],
+  seeded?: 'native' | 'code' | 'auto',
+): 'native' | 'code' | 'auto' => latestPresentation(events) ?? seeded ?? 'native';
+
 /** The model, provider and optional effort the session last switched to, from its log; null when it never changed. */
 export const latestModel = (events: readonly SessionEvent[]): { model: string; provider?: string; effort?: string | null } | null => {
   for (let index = events.length - 1; index >= 0; index -= 1) {

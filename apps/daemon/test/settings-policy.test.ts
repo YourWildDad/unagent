@@ -42,6 +42,12 @@ base_url = "https://example.test"
     expect(restartRequiredSettingsText(changed)).toBe(restartRequiredSettingsText(base));
   });
 
+  it('ignores default_presentation changes because they apply to new sessions', () => {
+    const withDefault = base.replace('[agent]\nmax_steps = 12', '[agent]\nmax_steps = 12\ndefault_presentation = "native"');
+    const changed = base.replace('[agent]\nmax_steps = 12', '[agent]\nmax_steps = 12\ndefault_presentation = "code"');
+    expect(restartRequiredSettingsText(changed)).toBe(restartRequiredSettingsText(withDefault));
+  });
+
   it('ignores every approval change (mode and lists) because the baseline is per session', () => {
     const changed = base
       .replace('mode = "read-only"', 'mode = "allow-all"')

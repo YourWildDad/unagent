@@ -13,7 +13,7 @@ import { isWorkflowTurn } from '../scripts/workflow.ts';
 import { runTurn } from './turn.ts';
 import { resolveTurnOutputSchema } from './structured-output.ts';
 import { ModelSwitcher } from './model-switch.ts';
-import { latestPresentation } from './directory.ts';
+import { initialPresentation } from './directory.ts';
 import type { PreparedCatalog } from './catalog.ts';
 import { DEFAULT_SESSION_CONFIG, type SessionConfig } from './config.ts';
 import { SteerQueue, acceptSteer, type SteerResult } from './steer-inbox.ts';
@@ -110,7 +110,7 @@ export class Session {
     // settings-derived mode seed stays separate so info().sessionApproval does
     // not present a fresh baseline as a user change.
     this.approvalPolicyValue = latestPolicy(init.log.events);
-    this.presentationValue = latestPresentation(init.log.events) ?? 'native';
+    this.presentationValue = initialPresentation(init.log.events, init.config.defaultPresentation);
     this.modelSwitch = new ModelSwitcher({
       scope: init.scope, log: init.log, contextLimit: init.config.maxContextTokens,
       initialEffort: init.initialEffort,

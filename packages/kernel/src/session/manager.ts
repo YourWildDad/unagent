@@ -133,9 +133,12 @@ export class SessionManager {
 
   /** Creates and starts a child session for a subagent call. See .agents/domains/kernel-runtime/index.md (agent tree). */
   private async openChild(parent: Session, callId: CallId, plan: ChildPlan): Promise<Session> {
+    // A child starts from the parent's live presentation (settings default or a
+    // logged /code choice), not the stale creation-time snapshot.
+    const inheritedConfig = { ...parent.runtimeConfig, defaultPresentation: parent.presentation() };
     const child = await this.open(plan.cwd, plan.kind, {
       parent: { sessionId: parent.id, callId }, name: plan.name, depth: plan.depth, tools: plan.tools, kind: plan.kind, background: plan.background, composition: plan.composition,
-    }, parent.runtimeConfig);
+    }, inheritedConfig);
     await child.inheritApprovalPolicy(parent.approvalPolicy());
     // A child starts with what its launcher loaded; later changes on either side stay their own.
     await child.inheritMounts(parent.mountRefs());

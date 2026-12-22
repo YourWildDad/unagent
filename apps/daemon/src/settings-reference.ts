@@ -197,13 +197,11 @@ export const SETTINGS_REFERENCE_TEMPLATE = `# ==================================
 # # Maximum model requests (steps) per turn for every agent. Positive integer.
 # # Stops runaway loops; e.g. 200.
 # max_steps = 200
-# # Maximum run_script calls one code-mode script may make in a turn. Positive
-# # integer; e.g. 50.
+# # Maximum run_script calls one code-mode script may make in a turn; e.g. 50.
 # max_script_calls = 50
-# # After this many direct read-only tool calls in a turn, suggest using
-# # run_script for batching. Non-negative integer; 0 turns the hint off.
+# # After this many direct read-only calls in a turn, suggest run_script batching; 0 off.
 # script_hint_after = 3
-
+# default_presentation = "code"  # native (default) | code (global Code mode) | auto; /code overrides
 # [steer]
 # # Mid-turn steer (press Enter while the agent is working): the message is
 # # injected at the next safe step boundary inside the same turn. The envelope

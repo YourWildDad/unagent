@@ -6,6 +6,7 @@ import { TomlError, parse } from 'smol-toml';
 import { hasCodexLogin, injectAutoCodexProvider } from './codex-provider.ts';
 import { allowAllRootWarning } from './root-warning.ts';
 import { BUILTIN_PLUGINS } from './profile.ts';
+import { readAgentLimits } from './agent-limits-settings.ts';
 import { readAgentExtras, rejectOldSubagents, type AgentExtras } from './agent-settings.ts';
 import { readMcpServers, type McpServerEntry } from './mcp-settings.ts';
 import { readMemorySettings, type MemorySettings } from './memory-settings.ts';
@@ -33,6 +34,8 @@ export interface Settings {
   maxScriptCalls?: number;
   /** `[agent] script_hint_after`: direct read-only calls in a turn before a result suggests run_script; 0 turns it off. */
   scriptHintAfter?: number;
+  /** `[agent] default_presentation`: presentation fresh sessions start with; absent means native. */
+  defaultPresentation?: 'native' | 'code' | 'auto';
   /** `[steer]`: mid-turn steer presentation options. */
   steer?: { envelope?: boolean };
   /** `[mcp.servers.<name>]`: the MCP servers the daemon connects to; see mcp-settings.ts. */
@@ -189,25 +192,6 @@ const legacyEntry = (model: ModelSettings): ModelEntry => {
   return { name: 'default', plugin: 'model-openai-compat', description: '', contextWindow, config: { ...config } };
 };
 
-/** One optional positive integer of `[agent]`; absent means no limit. */
-const readAgentLimit = (file: string, raw: unknown, key: 'max_steps' | 'max_script_calls'): number | undefined => {
-  if (raw === undefined) return undefined;
-  const agent = readTable(file, raw, 'agent');
-  const value = agent[key];
-  if (value === undefined) return undefined;
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) fail(file, `agent.${key} must be a positive integer`);
-  return value as number;
-};
-
-/** `[agent] script_hint_after`: a non-negative integer; 0 turns the run_script hint off. */
-const readHintAfter = (file: string, raw: unknown): number | undefined => {
-  if (raw === undefined) return undefined;
-  const value = readTable(file, raw, 'agent').script_hint_after;
-  if (value === undefined) return undefined;
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) fail(file, 'agent.script_hint_after must be 0 or a positive integer');
-  return value as number;
-};
-
 const readSteerSettings = (file: string, raw: unknown): { envelope?: boolean } | undefined => {
   if (raw === undefined) return undefined;
   const table = readTable(file, raw, 'steer');
@@ -227,18 +211,14 @@ export const parseSettings = (file: string, text: string, env: NodeJS.ProcessEnv
   const legacy = root.model === undefined ? undefined : legacyEntry(readModel(file, root.model));
   const { models, selectedModel, selectedEffort, providers } = readModels(file, root, BUILTIN_PLUGINS, legacy);
   const agents = readAgentExtras(file, root, BUILTIN_PLUGINS);
-  const maxSteps = readAgentLimit(file, root.agent, 'max_steps');
-  const maxScriptCalls = readAgentLimit(file, root.agent, 'max_script_calls');
-  const scriptHintAfter = readHintAfter(file, root.agent);
+  const agentLimits = readAgentLimits(file, root.agent);
   const steer = readSteerSettings(file, root.steer);
   const mcp = readMcpServers(file, root.mcp, env);
   const memory = readMemorySettings(file, root.memory);
   return {
     models, selectedModel, ...(selectedEffort === undefined ? {} : { selectedEffort }), approval: readApproval(file, root.approval), sandbox: readSandbox(file, root.sandbox), memory,
     ...(agents === undefined ? {} : { agents }),
-    ...(maxSteps === undefined ? {} : { maxSteps }),
-    ...(maxScriptCalls === undefined ? {} : { maxScriptCalls }),
-    ...(scriptHintAfter === undefined ? {} : { scriptHintAfter }),
+    ...agentLimits,
     ...(steer === undefined ? {} : { steer }),
     ...(mcp.length === 0 ? {} : { mcp }),
     ...(providers.length === 0 ? {} : { providers }),
