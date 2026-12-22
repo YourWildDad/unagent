@@ -22,6 +22,14 @@ const CONTROL_TOOLS = new Set<string>([
 export const isCodeDirectTool = (name: string): boolean =>
   CONTROL_TOOLS.has(name) || name.startsWith('agent_');
 
+/**
+ * Whether Code projection may hide data-plane schemas: the routed mode must be
+ * code and the session must actually expose the `run_script` bridge. Without a
+ * runner or a bridged narrowed child, direct schemas stay visible.
+ */
+export const codeProjectionEnabled = (routedCode: boolean, toolNames: readonly string[]): boolean =>
+  routedCode && toolNames.includes('run_script');
+
 type CatalogTool = { name: string; description: string; input: unknown };
 
 const quote = (value: string): string => JSON.stringify(value);

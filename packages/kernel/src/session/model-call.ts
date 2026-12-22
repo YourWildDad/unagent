@@ -28,7 +28,7 @@ import { newCallId } from '../ids.ts';
 import { requireContext, resolveRequestMessages } from './context.ts';
 import { renderStructuredOutputNote } from './structured-output.ts';
 import { workflowNoteFor } from '../scripts/workflow.ts';
-import { isCodeDirectTool, renderCodeModeNote } from '../scripts/code-mode.ts';
+import { codeProjectionEnabled, isCodeDirectTool, renderCodeModeNote } from '../scripts/code-mode.ts';
 import { routeTask } from '../scripts/route.ts';
 
 export interface ModelCallEnv {
@@ -150,7 +150,10 @@ const buildRequest = async (env: ModelCallEnv): Promise<ModelRequest> => {
   const configured = env.scope.tryGet('prompt');
   const prompt = configured === undefined ? undefined : requireContract('prompt', configured, PROMPT_CONTRACTS, ['build'], '');
   const allToolDefinitions = env.scope.get('tools').list();
-  const codePresentation = resolveCodePresentation(env);
+  // Without the run_script bridge (runner-less profile or a narrowed child
+  // that was not bridged), keep direct schemas so the model is never left
+  // with no usable data tools under code/auto routing.
+  const codePresentation = codeProjectionEnabled(resolveCodePresentation(env), allToolDefinitions.map((tool) => tool.name));
   const directDefinitions = codePresentation ? allToolDefinitions.filter((tool) => isCodeDirectTool(tool.name)) : allToolDefinitions;
   const sdkDefinitions = codePresentation ? allToolDefinitions.filter((tool) => !isCodeDirectTool(tool.name)) : [];
   const tools = directDefinitions.map(({ name, description, input }) => ({ name, description, input }));

@@ -268,6 +268,33 @@ describe('multiagent@1', () => {
     await parent.whenIdle();
   });
 
+  it('bridges run_script into a narrowed child when the parent presents code/auto', async () => {
+    const makeParent = (presentation: 'native' | 'code' | 'auto', names: string[] = ['read_file', 'run_script', 'subagent']) => ({
+      depth: 0,
+      toolNames: () => names,
+      resolvePath: async (path: string) => path,
+      presentation: () => presentation,
+      workflowMode: () => false,
+    });
+    await expect(planChild(makeParent('code') as never, { task: 't', tools: ['read_file'] }, new Set())).resolves.toMatchObject({
+      tools: ['read_file', 'run_script'],
+    });
+    await expect(planChild(makeParent('auto') as never, { task: 't', tools: ['read_file'] }, new Set())).resolves.toMatchObject({
+      tools: ['read_file', 'run_script'],
+    });
+    await expect(planChild(makeParent('native') as never, { task: 't', tools: ['read_file'] }, new Set())).resolves.toMatchObject({
+      tools: ['read_file'],
+    });
+    // A runner-less ceiling cannot provide the bridge; the allowlist stays as asked.
+    await expect(planChild(makeParent('code', ['read_file']) as never, { task: 't', tools: ['read_file'] }, new Set())).resolves.toMatchObject({
+      tools: ['read_file'],
+    });
+    // An explicit bridge already present is not duplicated.
+    await expect(planChild(makeParent('code') as never, { task: 't', tools: ['read_file', 'run_script'] }, new Set())).resolves.toMatchObject({
+      tools: ['read_file', 'run_script'],
+    });
+  });
+
   it('rejects an operator message to an agent that is not an open descendant', async () => {
     const model = new FakeModel([say('ok')]);
     const { kernel: k } = await boot(model);

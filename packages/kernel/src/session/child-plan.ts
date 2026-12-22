@@ -39,7 +39,7 @@ export const planChild = async (
   if (depth > MAX_AGENT_DEPTH) throw violation(`agents may nest at most ${MAX_AGENT_DEPTH} levels deep`);
   if (typeof spec.task !== 'string' || spec.task.trim() === '') throw violation('an agent needs a non-empty task');
   const pool = available ?? parent.toolNames();
-  const inheritedTools = withWorkflowTools(parent, childTools(spec.tools, pool, kind), pool);
+  const inheritedTools = withCodeBridge(parent, withWorkflowTools(parent, childTools(spec.tools, pool, kind), pool), pool);
   // A depth-cap leaf cannot launch another tier; omit the tools so the model,
   // direct calls and scripts all see one consistent restricted registry.
   const tools = depth === MAX_AGENT_DEPTH ? inheritedTools.filter((name) => !LAUNCH_TOOL_NAMES.has(name)) : inheritedTools;
@@ -58,6 +58,21 @@ export const planChild = async (
  */
 const withWorkflowTools = (parent: Session, tools: string[], available: readonly string[]): string[] =>
   parent.workflowMode?.() === true && available.includes('run_script') && !tools.includes('run_script') ? [...tools, 'run_script'] : tools;
+
+/**
+ * Code/auto presentation projects data-plane tools behind `run_script`
+ * bindings, so a child inheriting either mode must actually receive the
+ * bridge tool — otherwise a narrowed allowlist without `run_script` leaves it
+ * with no directly callable data tools. Merging the bridge does not widen the
+ * child's data plane: every script `call` still passes through the child's
+ * own filtered registry and the script's declared grant.
+ */
+const withCodeBridge = (parent: Session, tools: string[], available: readonly string[]): string[] => {
+  const presentation = parent.presentation?.() ?? 'native';
+  if (presentation !== 'code' && presentation !== 'auto') return tools;
+  if (!available.includes('run_script') || tools.includes('run_script')) return tools;
+  return [...tools, 'run_script'];
+};
 
 const childName = (requested: string | undefined, taken: ReadonlySet<string>): string => {
   let name = requested;
