@@ -28,3 +28,5 @@ export * from './context.ts';
 export * from './fs.ts';
 export * from './history.ts';
 export * from './projection.ts';
+export * from './retry.ts';
+export * from './model-discovery-config.ts';
