@@ -1,7 +1,7 @@
 import type { CallId, InputId, JsonSchema, JsonValue, RequestId, SessionId, TurnId } from './ids.ts';
 import type { ApprovalGuard, ApprovalPolicyConfig, SessionApprovalPolicy } from './approval.ts';
 import type { AssistantMessage, ToolResult, TurnOutcome } from './messages.ts';
-import type { TokenUsage } from './model.ts';
+import type { ModelUsageTiming, TokenUsage } from './model.ts';
 import type { MountSlot } from './mount.ts';
 import type { AgentKind, AgentProfileSpec, MessageKind, TaskStatus } from './multiagent.ts';
 import type { UserInputAnswer, UserInputOption } from './user-input.ts';
@@ -100,7 +100,7 @@ export interface SessionEventMap {
   'model/message': { turnId: TurnId; step: number; message: AssistantMessage; partial: boolean };
   'model/attempt': { turnId: TurnId; step: number; error: string; partialText: string };
   /** Token usage the provider reported for one model request. Not model-visible; drives cost and context displays. */
-  'model/usage': { turnId: TurnId; step: number; usage: TokenUsage };
+  'model/usage': { turnId: TurnId; step: number; usage: TokenUsage; /** Kernel-measured generation window; absent on logs written before timing was recorded. */ timing?: ModelUsageTiming };
   /** `parent`: the run_script call that made this call; such calls stay out of model history. */
   'tool/requested': { turnId: TurnId; callId: CallId; name: string; args: JsonValue; parent?: CallId };
   'approval/requested': { requestId: RequestId; callId: CallId; name: string; args: JsonValue; risk: Risk; /** Epoch ms when the request auto-denies; null waits until answered or the turn is interrupted (Claude Code parity). */ expiresAt: number | null; /** Safety guard forcing a prompt even under allow-all. */ guard?: ApprovalGuard };

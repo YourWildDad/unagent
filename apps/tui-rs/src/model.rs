@@ -408,6 +408,8 @@ pub struct App {
     pub reasoning_tokens: u64,
     pub cache_read: u64,
     pub cache_base: u64,
+    pub timed_output: u64,
+    pub output_generation_ms: u64,
     pub last_input_tokens: u64,
     pub started_at: Instant,
     pub session_id: String,
@@ -545,6 +547,8 @@ impl App {
             reasoning_tokens: 0,
             cache_read: 0,
             cache_base: 0,
+            timed_output: 0,
+            output_generation_ms: 0,
             last_input_tokens: 0,
             started_at: Instant::now(),
             session_id: String::new(),
@@ -969,19 +973,35 @@ impl App {
         self.reasoning_tokens = usage.get("reasoning").and_then(Value::as_u64).unwrap_or(0);
         self.cache_read = usage.get("cached").and_then(Value::as_u64).unwrap_or(0);
         self.cache_base = usage.get("cacheBase").and_then(Value::as_u64).unwrap_or(0);
+        self.timed_output = usage.get("timedOutput").and_then(Value::as_u64).unwrap_or(0);
+        self.output_generation_ms = usage
+            .get("outputGenerationMs")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
         self.last_input_tokens = usage.get("lastInput").and_then(Value::as_u64).unwrap_or(0);
     }
 
-    fn record_usage(&mut self, usage: &Value) {
+    fn record_usage(&mut self, usage: &Value, timing: Option<&Value>) {
         self.requests += 1;
         let input = usage.get("input").and_then(Value::as_u64).unwrap_or(0);
+        let output = usage.get("output").and_then(Value::as_u64).unwrap_or(0);
         self.input_tokens += input;
         self.last_input_tokens = input;
-        self.output_tokens += usage.get("output").and_then(Value::as_u64).unwrap_or(0);
+        self.output_tokens += output;
         self.reasoning_tokens += usage.get("reasoning").and_then(Value::as_u64).unwrap_or(0);
         if let Some(cached) = usage.get("cached").and_then(Value::as_u64) {
             self.cache_read += cached;
             self.cache_base += input;
+        }
+        // Pair output with its measured window only for positive windows, so
+        // legacy events without timing never inflate the session speed.
+        if let Some(generation_ms) = timing
+            .and_then(|t| t.get("generationMs"))
+            .and_then(Value::as_u64)
+            .filter(|ms| *ms > 0)
+        {
+            self.timed_output += output;
+            self.output_generation_ms += generation_ms;
         }
     }
 
@@ -1088,7 +1108,7 @@ impl App {
         match kind {
             "model/usage" => {
                 if let Some(usage) = event.get("usage") {
-                    self.record_usage(usage);
+                    self.record_usage(usage, event.get("timing"));
                 }
             }
             "model/changed" => {
@@ -3858,6 +3878,23 @@ mod resume_duration_tests {
     fn test_app() -> App {
         let (writer, _reader) = crate::transport::test_pair().expect("unix socket pair");
         App::new("/tmp".to_string(), writer, json!({}))
+    }
+
+    #[test]
+    fn speed_pairs_output_only_with_positive_generation_window() {
+        let mut app = test_app();
+        // Timed request: 200 output over 1000 ms.
+        app.apply_event(&json!({"seq": 1, "type": "model/usage", "turnId": "t", "step": 0,
+            "usage": {"input": 10, "output": 200}, "timing": {"generationMs": 1000}}));
+        // Legacy event without timing: output stays in the total but not the speed numerator.
+        app.apply_event(&json!({"seq": 2, "type": "model/usage", "turnId": "t", "step": 1,
+            "usage": {"input": 9000, "output": 9000}}));
+        // Zero-length window is excluded from both paired counters.
+        app.apply_event(&json!({"seq": 3, "type": "model/usage", "turnId": "t", "step": 2,
+            "usage": {"input": 10, "output": 50}, "timing": {"generationMs": 0}}));
+        assert_eq!(app.output_tokens, 9250);
+        assert_eq!(app.timed_output, 200);
+        assert_eq!(app.output_generation_ms, 1000);
     }
 
     #[test]

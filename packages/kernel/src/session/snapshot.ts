@@ -79,7 +79,7 @@ const FOLDERS: Partial<Record<SessionEvent['type'], Folder>> = {
     if (event.type === 'user-input/resolved') fold.userInputs.delete(event.requestId);
   },
   'model/usage': (fold, event) => {
-    if (event.type === 'model/usage') fold.usage = addUsage(fold.usage, event.usage);
+    if (event.type === 'model/usage') fold.usage = addUsage(fold.usage, event.usage, event.timing);
   },
   'turn/completed': (fold, event) => {
     if (event.type !== 'turn/completed' || event.outcome.status === 'completed') return;

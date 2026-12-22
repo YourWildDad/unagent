@@ -1076,6 +1076,15 @@ fn draw_usage_status(frame: &mut Frame, app: &App, area: Rect) {
             ));
         }
 
+        if app.output_generation_ms > 0 {
+            let tps = app.timed_output as f64 / (app.output_generation_ms as f64 / 1000.0);
+            spans.push(dim_separator());
+            spans.push(Span::styled(
+                format!("{:.0} tok/s", tps),
+                Style::default().cyan(),
+            ));
+        }
+
         if app.reasoning_tokens > 0 {
             spans.push(dim_separator());
             spans.push(Span::styled("reasoning ", Style::default().blue()));

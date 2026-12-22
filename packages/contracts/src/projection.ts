@@ -1,6 +1,6 @@
 import type { SessionApprovalPolicy } from './approval.ts';
 import type { JsonValue, RequestId, SessionId } from './ids.ts';
-import type { TokenUsage } from './model.ts';
+import type { ModelUsageTiming, TokenUsage } from './model.ts';
 import type { AgentProgress } from './agent-progress.ts';
 import type { AgentKind, ChannelInfo, ChannelMessage, TeamTask } from './multiagent.ts';
 import type { PendingUserInput } from './user-input.ts';
@@ -34,24 +34,43 @@ export interface UsageTotals {
   cached: number;
   /** Prompt tokens of the requests that reported a cache figure; the base of the hit rate. */
   cacheBase: number;
+  /**
+   * Output tokens of requests that had a positive measured generation window.
+   * Paired with {@link outputGenerationMs} so legacy events without timing do
+   * not put their output on the speed numerator.
+   */
+  timedOutput: number;
+  /** Sum of the measured generation windows in milliseconds; the denominator of the throughput rate. */
+  outputGenerationMs: number;
   /** Prompt size of the latest request: how full the context window is. */
   lastInput: number;
 }
 
-export const emptyUsage = (): UsageTotals => ({ requests: 0, input: 0, output: 0, reasoning: 0, cached: 0, cacheBase: 0, lastInput: 0 });
+export const emptyUsage = (): UsageTotals => ({ requests: 0, input: 0, output: 0, reasoning: 0, cached: 0, cacheBase: 0, timedOutput: 0, outputGenerationMs: 0, lastInput: 0 });
 
-export const addUsage = (totals: UsageTotals, usage: TokenUsage): UsageTotals => ({
+export const addUsage = (totals: UsageTotals, usage: TokenUsage, timing?: ModelUsageTiming): UsageTotals => ({
   requests: totals.requests + 1,
   input: totals.input + usage.input,
   output: totals.output + usage.output,
   reasoning: totals.reasoning + (usage.reasoning ?? 0),
   cached: totals.cached + (usage.cached ?? 0),
   cacheBase: totals.cacheBase + (usage.cached === undefined ? 0 : usage.input),
+  timedOutput: totals.timedOutput + ((timing?.generationMs ?? 0) > 0 ? usage.output : 0),
+  outputGenerationMs: totals.outputGenerationMs + Math.max(0, timing?.generationMs ?? 0),
   lastInput: usage.input,
 });
 
 /** Share of prompt tokens served from cache, or null when the provider never reported caching. */
 export const cacheHitRate = (totals: UsageTotals): number | null => (totals.cacheBase === 0 ? null : totals.cached / totals.cacheBase);
+
+/**
+ * Session-average output throughput in tokens per second, or null when no
+ * request carried a measured generation window (older logs, or no output yet).
+ * The rate weights each request by its own generation window, so it is the
+ * ratio of summed output tokens to summed generation time.
+ */
+export const outputTokensPerSecond = (totals: UsageTotals): number | null =>
+  totals.outputGenerationMs <= 0 ? null : (totals.timedOutput / totals.outputGenerationMs) * 1000;
 
 /** Static facts about a session for status displays; sent when a client attaches. */
 export interface SessionInfo {

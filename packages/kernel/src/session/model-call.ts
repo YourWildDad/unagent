@@ -26,6 +26,7 @@ import type { Scope } from '../host/scope.ts';
 import type { EventLog } from '../log/event-log.ts';
 import { newCallId } from '../ids.ts';
 import { requireContext, resolveRequestMessages } from './context.ts';
+import { GenerationTiming, toUsage } from './model-usage.ts';
 import { renderStructuredOutputNote } from './structured-output.ts';
 import { workflowNoteFor } from '../scripts/workflow.ts';
 import { isCodeDirectTool, renderCodeModeNote } from '../scripts/code-mode.ts';
@@ -70,14 +71,6 @@ export type StepOutcome =
   | { kind: 'message'; message: AssistantMessage }
   | { kind: 'interrupted' }
   | { kind: 'failed'; error: string };
-
-/** Copies only the usage fields, so provider-specific extras never reach the log. */
-const toUsage = (event: TokenUsage): TokenUsage => ({
-  input: event.input,
-  output: event.output,
-  ...(event.cached === undefined ? {} : { cached: event.cached }),
-  ...(event.reasoning === undefined ? {} : { reasoning: event.reasoning }),
-});
 
 /** Rough size check shared with compaction (4 chars per token). */
 const estimateTokens = estimateRequestTokens;
@@ -190,15 +183,18 @@ const stream = async (env: ModelCallEnv, request: ModelRequest, step: number, si
   let usage: TokenUsage | undefined;
   let raw: ProviderBlocks | undefined;
   let finishReason: FinishReason | undefined;
+  const generation = new GenerationTiming();
   try {
     for await (const event of env.scope.get('model').stream(request, signal)) {
       if (signal.aborted) break;
       if (event.type === 'usage') usage = toUsage(event);
       else if (event.type === 'finish') finishReason = event.reason;
       else if (event.type === 'reasoning.delta') {
+        generation.markOutput();
         reasoning += event.text;
         env.onReasoning(env.turnId, event.text);
       } else if (event.type === 'text.delta') {
+        generation.markOutput();
         text += event.text;
         env.onDelta(env.turnId, event.text);
       } else if (event.type === 'message.raw') {
@@ -212,7 +208,9 @@ const stream = async (env: ModelCallEnv, request: ModelRequest, step: number, si
     return { kind: 'failed', error: errorText(cause), text };
   } finally {
     // Tokens are billed even when the step is interrupted or fails, so record what the provider reported.
-    if (usage !== undefined) await env.append({ type: 'model/usage', turnId: env.turnId, step, usage });
+    if (usage !== undefined) {
+      await env.append({ type: 'model/usage', turnId: env.turnId, step, usage, timing: generation.toTiming() });
+    }
   }
   if (signal.aborted) return { kind: 'interrupted', text, reasoning };
   return { kind: 'done', text, reasoning, toolCalls, raw, finishReason };

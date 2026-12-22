@@ -45,6 +45,22 @@ export interface TokenUsage {
   reasoning?: number;
 }
 
+/**
+ * Kernel-measured timing for one provider request. This is deliberately not
+ * part of {@link TokenUsage}: usage comes from the provider, while the window
+ * below is observed while consuming the stream.
+ */
+export interface ModelUsageTiming {
+  /**
+   * Generation window in milliseconds: from the first output content delta
+   * (text or reasoning) to the stream end. Excludes time-to-first-token and
+   * prompt prefill. A request with no content delta (e.g. a tool-only step)
+   * falls back to the full request wall time so its output stays paired with a
+   * measured window; zero only when the clock observed no elapsed time.
+   */
+  generationMs: number;
+}
+
 export type ModelEvent =
   | { type: 'text.delta'; text: string }
   | { type: 'reasoning.delta'; text: string }
