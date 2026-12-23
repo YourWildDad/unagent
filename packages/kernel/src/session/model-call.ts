@@ -168,6 +168,7 @@ const buildRequest = async (env: ModelCallEnv): Promise<ModelRequest> => {
   const system = withNote(await withSections(env, baseSystem), serverTools, workflowNote, codeNote, structuredNote);
   return {
     system,
+    sessionId: env.log.sessionId,
     messages: await resolveRequestMessages(requireContext(env.scope).project(env.events(), { steerEnvelope: env.steerEnvelope?.() }), env.scope),
     tools,
     ...(serverTools.length === 0 ? {} : { serverTools }),

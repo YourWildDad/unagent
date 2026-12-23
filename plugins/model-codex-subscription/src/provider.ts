@@ -38,12 +38,14 @@ export class CodexSubscriptionProvider implements ModelProvider {
     });
     const body = buildCodexBody(request, { model: this.options.model, reasoningEffort: this.options.reasoningEffort ?? null });
     const url = this.options.baseUrl!.replace(/\/+$/, '') + '/codex/responses';
+    const cacheKey = request.sessionId?.trim();
+    const sessionHeader = cacheKey !== undefined && /^[!-~]+$/.test(cacheKey) ? cacheKey : undefined;
     let accessToken = auth.accessToken;
-    let response = await this.send(url, body, accessToken, auth.accountId, signal);
+    let response = await this.send(url, body, accessToken, auth.accountId, signal, sessionHeader);
     if (response.status === 401 && auth.refreshToken) {
       const refreshed = await refreshCodexToken(auth.refreshToken, this.options.fetch);
       accessToken = refreshed.accessToken;
-      response = await this.send(url, body, accessToken, auth.accountId, signal);
+      response = await this.send(url, body, accessToken, auth.accountId, signal, sessionHeader);
     }
     if (!response.ok || response.body === null) {
       const detail = await response.text().catch(() => '');
@@ -59,7 +61,7 @@ export class CodexSubscriptionProvider implements ModelProvider {
     yield* closingEvents(state);
   }
 
-  private async send(url: string, body: Record<string, unknown>, accessToken: string, accountId: string, signal: AbortSignal): Promise<Response> {
+  private async send(url: string, body: Record<string, unknown>, accessToken: string, accountId: string, signal: AbortSignal, sessionId?: string): Promise<Response> {
     const fetchImpl = this.options.fetch ?? fetch;
     return fetchImpl(url, {
       method: 'POST',
@@ -71,6 +73,10 @@ export class CodexSubscriptionProvider implements ModelProvider {
         'chatgpt-account-id': accountId,
         'openai-beta': 'responses=experimental',
         originator: this.options.originator ?? 'codex_cli_rs',
+        ...(sessionId === undefined ? {} : {
+          'session-id': sessionId,
+          'thread-id': sessionId,
+        }),
       },
       body: JSON.stringify(body),
     });

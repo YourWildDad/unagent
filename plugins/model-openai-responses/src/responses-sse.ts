@@ -120,16 +120,23 @@ const emitReasoningRaw = (state: ResponsesStreamState): ModelEvent | undefined =
   return raw;
 };
 
+const finiteNonNegative = (value: unknown): number | undefined => {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return undefined;
+  return value;
+};
+
 const usageFromResponse = (response: Record<string, unknown>): ResponsesStreamState['usage'] | undefined => {
   const usage = asRecord(response.usage);
   if (!usage) return undefined;
   const inputDetails = asRecord(usage.input_tokens_details);
   const outputDetails = asRecord(usage.output_tokens_details);
+  const cached = finiteNonNegative(inputDetails?.cached_tokens);
+  const reasoning = finiteNonNegative(outputDetails?.reasoning_tokens);
   return {
     input: Number(usage.input_tokens ?? 0),
     output: Number(usage.output_tokens ?? 0),
-    ...(Number(inputDetails?.cached_tokens ?? 0) ? { cached: Number(inputDetails?.cached_tokens) } : {}),
-    ...(Number(outputDetails?.reasoning_tokens ?? 0) ? { reasoning: Number(outputDetails?.reasoning_tokens) } : {}),
+    ...(cached === undefined ? {} : { cached }),
+    ...(reasoning === undefined ? {} : { reasoning }),
   };
 };
 

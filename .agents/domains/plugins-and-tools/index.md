@@ -59,6 +59,7 @@ Workspace naming: directory `plugins/<kebab-name>` → package `@unagent/plugin-
 | `plugins/approval-auto` | Scripted `approver` with `policy: allow | deny | read-only`; automation/tests. |
 | `plugins/approval-client` | Default `approver` + `approvalInbox` that prompts through the daemon/TUI client. |
 | `plugins/model-anthropic` | `model` provider for Anthropic Messages; effort ladder and message/tool mapping. |
+| `plugins/model-codex-subscription` | ChatGPT/Codex subscription backend; OAuth refresh, `/codex/models` discovery, Responses SSE mapping and proxy support. Every session sends the stable session id as `prompt_cache_key` plus `session-id`/`thread-id` headers for cache affinity; explicit `cached_tokens: 0` is retained so cache hit rate can be 0%. |
 | `plugins/model-openai-compat` | `model` provider for OpenAI-compatible chat/SSE endpoints. |
 | `plugins/model-openai-responses` | `model` provider for OpenAI Responses (`/responses`) SSE endpoints, with `input` items, reasoning summaries, function-call items and usage mapping. |
 | `plugins/model-source-http` | `modelSource`: discovers models from configured HTTP endpoints for `/model`. Reads `context_window`/`context_length`, modalities and standard `effort.supported_levels`; precedence is `effort_levels_by_model[id]` → endpoint metadata → provider-wide `effort_levels`. `allow` is optional and lists every served model when omitted. |
@@ -84,7 +85,7 @@ Workspace naming: directory `plugins/<kebab-name>` → package `@unagent/plugin-
 | Approval enforcement | `plugins/approval-auto`, `plugins/approval-client` |
 | Cross-session memory, extraction/consolidation, scope isolation | `plugins/memory-local/src/` + `plugins/memory-local/README.md` |
 | `ask_human` questions and the user-input inbox | `plugins/user-input/src/`, `apps/daemon/src/connection.ts`, `apps/tui-rs/src/ui.rs` |
-| Model providers, mapping, SSE, discovery | `plugins/model-anthropic`, `plugins/model-openai-compat`, `plugins/model-openai-responses`, `plugins/model-source-http`, `plugins/model-source-reasoning-efforts` |
+| Model providers, mapping, SSE, discovery | `plugins/model-anthropic`, `plugins/model-codex-subscription`, `plugins/model-openai-compat`, `plugins/model-openai-responses`, `plugins/model-source-http`, `plugins/model-source-reasoning-efforts` |
 | MCP servers/tools/OAuth | `plugins/mcp-client/src/` |
 | Skills `SKILL.md`, package installs, marketplace sources, project + user-global skill auto-discovery, `/create-skill` scaffolding | `plugins/packages-local/src/skills.ts`, `src/project-skills.ts`, `src/global-skills.ts`, `src/create-skill.ts`, `src/manager.ts` |
 | Session persistence/recovery | `plugins/store-jsonl/src/jsonl-store.ts` |
