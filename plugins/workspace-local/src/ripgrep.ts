@@ -160,11 +160,22 @@ const buildContentArgs = (options: SearchWithRgOptions, attempt: Attempt): strin
   return args;
 };
 
+/** rg's JSON carries text that is not valid UTF-8 as base64 `bytes`. */
+interface RgText {
+  text?: string;
+  bytes?: string;
+}
+
+const decodeText = (value: RgText | undefined): string =>
+  value?.text ?? Buffer.from(value?.bytes ?? '', 'base64').toString('utf8');
+
 interface SpawnOutcome {
   matches: RgMatch[];
   /** rg exit 2 from a bad regex/arguments (retry/JS fallback appropriate). */
   invalidInvocation: boolean;
   spawnFailed: boolean;
+  /** Stopped at `maxMatches`; there may be more. */
+  capped?: boolean;
 }
 
 const spawnRg = (binary: string, args: string[], options: SearchWithRgOptions): Promise<SpawnOutcome> =>
@@ -227,7 +238,7 @@ const spawnRg = (binary: string, args: string[], options: SearchWithRgOptions): 
       if (capped) return;
       let event: {
         type?: string;
-        data?: { path?: { text?: string }; line_number?: number; lines?: { text?: string } };
+        data?: { path?: { text?: string }; line_number?: number; lines?: RgText };
       };
       try {
         event = JSON.parse(raw);
@@ -237,13 +248,13 @@ const spawnRg = (binary: string, args: string[], options: SearchWithRgOptions): 
       if (event.type !== 'match' || !event.data?.path?.text) return;
       const rel = normalizePath(event.data.path.text);
       if (!acceptPath(rel)) return;
-      const text = (event.data.lines?.text ?? '').replace(/\n$/, ''); // keep a trailing \r for CRLF parity
+      const text = decodeText(event.data.lines).replace(/\n$/, ''); // keep a trailing \r for CRLF parity
       matches.push({ path: rel, line: event.data.line_number ?? 1, text });
       if (options.maxMatches !== undefined && matches.length >= options.maxMatches) {
         capped = true;
         killed = true;
         child.kill('SIGKILL');
-        finish({ matches, invalidInvocation: false, spawnFailed: false });
+        finish({ matches, invalidInvocation: false, spawnFailed: false, capped });
       }
     };
 
@@ -288,19 +299,13 @@ export const searchWithRg = async (options: SearchWithRgOptions): Promise<RgMatc
 
   // Look-around is unsupported by the default Rust regex engine; PCRE2 handles it.
   const needsPcre2 = /\(\?<[=!]|\(\?[=!]/.test(options.pattern);
-  const attempts: Attempt[] = needsPcre2
-    ? [
-        { pcre2: true, sort: true },
-        { pcre2: true, sort: false },
-      ]
-    : [
-        { pcre2: false, sort: true },
-        { pcre2: false, sort: false },
-      ];
-  for (const attempt of attempts) {
-    const outcome = await spawnRg(binary, buildContentArgs(options, attempt), options);
-    if (outcome.spawnFailed) return null;
-    if (!outcome.invalidInvocation) return outcome.matches;
-  }
-  return null;
+  const run = (sort: boolean): Promise<SpawnOutcome> => spawnRg(binary, buildContentArgs(options, { pcre2: needsPcre2, sort }), options);
+
+  // `--sort` makes rg search on one thread, several times slower. Only a capped
+  // result needs it: which matches arrive first is random without the order.
+  const unsorted = await run(false);
+  if (unsorted.spawnFailed || unsorted.invalidInvocation) return null;
+  if (!unsorted.capped) return unsorted.matches;
+  const sorted = await run(true);
+  return sorted.spawnFailed || sorted.invalidInvocation ? unsorted.matches : sorted.matches;
 };

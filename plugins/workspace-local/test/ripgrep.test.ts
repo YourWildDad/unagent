@@ -39,6 +39,23 @@ describe('ripgrep backend', () => {
     expect(matches?.[0]?.line).toBe(1);
   });
 
+  it('returns the first matches by path when there are more than the limit', async () => {
+    if (!(await resolveRgBinary())) return;
+    const names = Array.from({ length: 400 }, (_, i) => `d${i % 20}/f${String(i).padStart(3, '0')}.txt`);
+    const root = await createTree(Object.fromEntries(names.map((name) => [name, 'needle\n'])));
+    const search = async (): Promise<string[] | undefined> =>
+      (await searchWithRg({ cwd: root, pattern: 'needle', maxMatches: 30 }))?.map((match) => match.path);
+    const first = [...names].sort().slice(0, 30);
+    for (let run = 0; run < 5; run += 1) expect(await search()).toEqual(first);
+  });
+
+  it('keeps the text of lines that are not valid UTF-8', async () => {
+    if (!(await resolveRgBinary())) return;
+    const root = await createTree({});
+    await writeFile(join(root, 'latin1.txt'), Buffer.from('caf\xe9 needle\n', 'latin1'));
+    expect(await searchWithRg({ cwd: root, pattern: 'needle' })).toEqual([{ path: 'latin1.txt', line: 1, text: 'caf\ufffd needle' }]);
+  });
+
   it('honors .ignore by default and an explicit prefix overrides it', async () => {
     const bin = await resolveRgBinary();
     if (bin === null) return;
