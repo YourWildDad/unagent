@@ -41,7 +41,7 @@ export interface Settings extends CodexDetection {
   defaultPresentation?: 'native' | 'code' | 'auto';
   /** `[agent] disabled_tools`: tools left out of the model's schemas and of execution. */
   disabledTools?: string[];
-  /** `[agent] defer_tools`: withhold most tool schemas until the model loads them with `tool_search`; absent means off. */
+  /** `[agent] defer_tools`: false turns deferred tool loading off; absent means on. */
   deferTools?: boolean;
   /** `[agent] always_loaded_tools`: tool names kept in every request on top of the core set while tools are deferred. */
   alwaysLoadedTools?: string[];
