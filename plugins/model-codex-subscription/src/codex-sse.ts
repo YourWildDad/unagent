@@ -94,17 +94,24 @@ const finishCallItem = (event: Record<string, unknown>, state: CodexStreamState)
   return [{ type: 'tool.call', id: call.id, name: call.name, args: parseArgs(call.arguments) }];
 };
 
+const finiteNonNegative = (value: unknown): number | undefined => {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return undefined;
+  return value;
+};
+
 const noteUsage = (event: Record<string, unknown>, state: CodexStreamState): ModelEvent[] => {
   const response = asRecord(event.response);
   const usage = asRecord(response?.usage);
   if (!usage) return [];
   const inputDetails = asRecord(usage.input_tokens_details);
   const outputDetails = asRecord(usage.output_tokens_details);
+  const cached = finiteNonNegative(inputDetails?.cached_tokens);
+  const reasoning = finiteNonNegative(outputDetails?.reasoning_tokens);
   state.usage = {
     input: Number(usage.input_tokens ?? 0),
     output: Number(usage.output_tokens ?? 0),
-    cached: Number(inputDetails?.cached_tokens ?? 0) || undefined,
-    reasoning: Number(outputDetails?.reasoning_tokens ?? 0) || undefined,
+    ...(cached === undefined ? {} : { cached }),
+    ...(reasoning === undefined ? {} : { reasoning }),
   };
   if (response?.status === 'incomplete') state.finish = 'length';
   else if (state.toolOrder.some((id) => state.tools.get(id)?.emitted)) state.finish = 'tool_use';
