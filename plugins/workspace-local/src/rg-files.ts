@@ -6,6 +6,8 @@ export interface ListFilesOptions {
   cwd: string;
   paths?: readonly string[];
   unrestricted?: boolean;
+  /** Include hidden files; ignore rules still apply. */
+  hidden?: boolean;
   extraGlobExcludes?: readonly string[];
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -31,7 +33,8 @@ export const listFilesWithRg = (options: ListFilesOptions): Promise<string[] | n
       }
       const args = ['--files', '--null', '--color', 'never', '--no-config'];
       // No --sort: it forces single-threaded traversal; callers sort the result.
-      if (options.unrestricted) args.push('--no-ignore', '--hidden');
+      if (options.unrestricted) args.push('--no-ignore');
+      if (options.unrestricted || options.hidden) args.push('--hidden');
       for (const exclude of options.extraGlobExcludes ?? []) args.push('--glob', exclude);
       if (options.paths && options.paths.length > 0) args.push('--', ...options.paths);
 

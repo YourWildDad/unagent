@@ -56,6 +56,37 @@ describe('ripgrep backend', () => {
     expect(explicit?.map((m) => m.path)).toEqual(['cache/a.txt']);
   });
 
+  it('covers hidden files of a git work tree, but not what git ignores', async () => {
+    if (!(await resolveRgBinary())) return;
+    const root = await createTree({
+      '.gitignore': '.config/cache/\n.env\n',
+      '.env': 'needle\n',
+      '.config/doc.md': 'needle\n',
+      '.config/cache/a.md': 'needle\n',
+      '.github/workflows/ci.yml': 'needle\n',
+      '.git/hooks/note': 'needle\n',
+      'src/a.ts': 'needle\n',
+    });
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    const { fs } = await createLocalWorkspace().open(root);
+    const found = async (glob?: string): Promise<string[] | undefined> => (await fs.grep?.({ pattern: 'needle', glob }))?.map((match) => match.path);
+
+    expect(await found()).toEqual(['.config/doc.md', '.github/workflows/ci.yml', 'src/a.ts']);
+    expect(await found('**/*.yml')).toEqual(['.github/workflows/ci.yml']);
+    // Naming a hidden folder is not asking for the ignored files in it.
+    expect(await found('.config/**')).toEqual(['.config/doc.md']);
+    expect(await fs.glob('.config/**')).toEqual(['.config/doc.md']);
+    expect(await fs.glob('**/*.yml')).toEqual(['.github/workflows/ci.yml']);
+  });
+
+  it('skips hidden folders outside a git work tree unless they are named', async () => {
+    if (!(await resolveRgBinary())) return;
+    const root = await createTree({ '.cache/a.txt': 'needle\n', 'b.txt': 'needle\n' });
+    const { fs } = await createLocalWorkspace().open(root);
+    expect((await fs.grep?.({ pattern: 'needle' }))?.map((match) => match.path)).toEqual(['b.txt']);
+    expect((await fs.grep?.({ pattern: 'needle', glob: '.cache/**' }))?.map((match) => match.path)).toEqual(['.cache/a.txt']);
+  });
+
   it('returns an empty list for a missing literal prefix instead of scanning', async () => {
     const root = await createTree({ 'a.ts': 'needle\n' });
     const { fs } = await createLocalWorkspace().open(root);

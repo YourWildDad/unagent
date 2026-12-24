@@ -38,6 +38,8 @@ export interface SearchWithRgOptions {
   paths?: readonly string[];
   /** Include hidden/ignored files (only safe when paths scope the scan). */
   unrestricted?: boolean;
+  /** Include hidden files; ignore rules still apply. */
+  hidden?: boolean;
   /** Hard exclude globs, e.g. node_modules/.git. */
   extraGlobExcludes?: readonly string[];
   maxMatches?: number;
@@ -150,7 +152,8 @@ const buildContentArgs = (options: SearchWithRgOptions, attempt: Attempt): strin
   if (attempt.sort) args.push('--sort', 'path');
   if (attempt.pcre2) args.push('--pcre2');
   args.push('-e', options.pattern);
-  if (options.unrestricted) args.push('--no-ignore', '--hidden');
+  if (options.unrestricted) args.push('--no-ignore');
+  if (options.unrestricted || options.hidden) args.push('--hidden');
   for (const exclude of options.extraGlobExcludes ?? []) args.push('--glob', exclude);
   // `--` prevents user-derived prefixes starting with `-` being parsed as flags.
   if (options.paths && options.paths.length > 0) args.push('--', ...options.paths);

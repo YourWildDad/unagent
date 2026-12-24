@@ -1,7 +1,7 @@
 import { lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { HarnessError, type DirEntry, type FsCapability, type FsGrepMatch, type FsGrepOptions, type WorkspaceProvider } from '@unagent/contracts';
-import { gitIgnoreFor, listIgnored, listTrackedFiles } from './git-ignore.ts';
+import { findGitWorkTreeRoot, gitIgnoreFor, listIgnored, listTrackedFiles } from './git-ignore.ts';
 import { explicitIgnoredPaths } from './ignore-pattern.ts';
 import { expandBraces, globToRegExp, walkGlob } from './glob.ts';
 import { listFilesWithRg } from './rg-files.ts';
@@ -58,6 +58,14 @@ const patternReachesIgnored = async (root: string, pattern: string): Promise<boo
 };
 
 const prefixIsHidden = (prefix: string): boolean => prefix.split('/').some((segment) => segment.startsWith('.'));
+
+/**
+ * Hidden files belong to a project (`.github`, `.agents`), and git's ignore
+ * rules keep its caches out. Elsewhere, such as a HOME workspace, hidden folders
+ * are mostly large caches, so only a pattern that names one reaches it.
+ */
+const includesHidden = async (root: string, prefix: string): Promise<boolean> =>
+  prefixIsHidden(prefix) || (await findGitWorkTreeRoot(root)) !== null;
 
 /**
  * Flat-list counterpart of the entry-oriented `gitIgnoreFor` predicate: replay
@@ -193,17 +201,19 @@ const listRgGlobFiles = async (
   prefix: string,
   relax: boolean,
 ): Promise<string[] | null> => {
+  const hidden = await includesHidden(root, prefix);
   if (prefix === '') {
-    return listFilesWithRg({ cwd: root, unrestricted: relax, extraGlobExcludes: HARD_RG_EXCLUDES });
+    return listFilesWithRg({ cwd: root, unrestricted: relax, hidden, extraGlobExcludes: HARD_RG_EXCLUDES });
   }
   const exists = await lstat(join(root, prefix)).catch(() => null);
   if (exists === null) return [];
-  // Scope to the named prefix; drop ignore/hidden only when needed so broad
+  // Scope to the named prefix; drop ignore only when needed so broad
   // non-ignored prefixes keep huge trees (e.g. worktree copies) pruned.
   return listFilesWithRg({
     cwd: root,
     paths: [prefix],
-    unrestricted: relax || prefixIsHidden(prefix),
+    unrestricted: relax,
+    hidden,
     extraGlobExcludes: HARD_RG_EXCLUDES,
   });
 };
@@ -250,8 +260,8 @@ const globViaRg = async (rawPattern: string, root: string, confined: boolean): P
  * path handles with its workspace boundary).
  *
  * Performance strategy: a broad pattern with no concrete prefix (a recursive
- * TypeScript glob) runs rg with its native ignore/hidden pruning, which is
- * what makes a HOME workspace fast. When the glob literally names a prefix
+ * TypeScript glob) runs rg with its native ignore pruning, and outside a git
+ * work tree with hidden pruning, which is what makes a HOME workspace fast. When the glob literally names a prefix
  * (`dist` under a recursive glob, or `.unAgent/settings.toml`), that prefix is
  * passed as an explicit path argument: rg scopes to the subtree and searches
  * it even if ignored/hidden. The custom glob is still applied as a post-filter
@@ -276,9 +286,9 @@ const grepViaRg = async (root: string, confined: boolean, options: FsGrepOptions
     signal: options.signal,
     pathAllowed: (rel) => !isIgnored(rel) && !gitIgnoredFlat(rel) && predicate(rel),
     paths,
-    // Mirror glob: magic-rooted explicit-ignore patterns relax at root; a named
-    // prefix relaxes only when hidden or explicitly reaching ignored entries.
-    unrestricted: prefix === '' ? relax : relax || prefixIsHidden(prefix),
+    // Mirror glob: ignore rules are dropped only for a pattern that reaches ignored entries.
+    unrestricted: relax,
+    hidden: await includesHidden(root, prefix),
   });
   if (matches === null) return null;
 
