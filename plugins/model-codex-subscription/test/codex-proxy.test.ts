@@ -91,18 +91,7 @@ describe('createCodexProxyFetch', () => {
     expect(init?.dispatcher).toBeUndefined();
   });
 
-  it('attaches a proxy dispatcher when the env var is set', async () => {
-    process.env[CODEX_PROXY_ENV] = 'http://127.0.0.1:1086';
-    const fetchMock = vi.fn(async () => new Response('{}'));
-    vi.stubGlobal('fetch', fetchMock);
-    await createCodexProxyFetch()('https://chatgpt.com/codex/models');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const call = fetchMock.mock.calls[0] as unknown[] | undefined;
-    const init = call?.[1] as { dispatcher?: unknown } | undefined;
-    expect(init?.dispatcher).toBeDefined();
-  });
-
-  it('tunnels requests through the configured proxy end to end', async () => {
+  it.each(['settings', 'environment'])('tunnels requests through the proxy from the %s end to end', async (source) => {
     const upstream = createServer((req, res) => {
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({ ok: true, path: req.url }));
@@ -111,7 +100,9 @@ describe('createCodexProxyFetch', () => {
     const upstreamPort = await listen(upstream);
 
     const { port: proxyPort, connects } = await startConnectProxy();
-    const fetchImpl = createCodexProxyFetch(`http://127.0.0.1:${proxyPort}`);
+    const proxyUrl = `http://127.0.0.1:${proxyPort}`;
+    if (source === 'environment') process.env[CODEX_PROXY_ENV] = proxyUrl;
+    const fetchImpl = createCodexProxyFetch(source === 'settings' ? proxyUrl : undefined);
 
     const response = await fetchImpl(`http://127.0.0.1:${upstreamPort}/codex/models?client_version=1`, {
       headers: { authorization: 'Bearer token' },

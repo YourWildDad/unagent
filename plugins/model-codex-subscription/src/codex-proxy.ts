@@ -1,4 +1,4 @@
-import { ProxyAgent } from 'undici';
+import { fetch as undiciFetch, ProxyAgent } from 'undici';
 
 /** Codex-specific proxy override. Higher precedence than `[codex] proxy_url`. */
 export const CODEX_PROXY_ENV = 'UNAGENT_CODEX_PROXY';
@@ -49,13 +49,14 @@ export const resetCodexProxyAgent = (): void => {
  * honors the daemon's global proxy dispatcher/environment. When a Codex proxy is
  * configured (via `UNAGENT_CODEX_PROXY` or `[codex] proxy_url`), the request is
  * given a dedicated undici `ProxyAgent`, so the Codex proxy takes precedence
- * over the global proxy for Codex traffic only.
+ * over the global proxy for Codex traffic only. It goes through undici's own
+ * `fetch`: the one built into Node may reject an agent of another undici version.
  */
 export const createCodexProxyFetch = (configuredProxyUrl?: string): typeof fetch => {
   return ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     const proxyUrl = resolveCodexProxyUrl(configuredProxyUrl);
     if (proxyUrl === null) return fetch(input, init);
-    const proxiedInit = { ...init, dispatcher: getAgent(proxyUrl) } as unknown as RequestInit;
-    return fetch(input, proxiedInit);
+    const proxiedInit = { ...init, dispatcher: getAgent(proxyUrl) };
+    return (undiciFetch as unknown as typeof fetch)(input, proxiedInit as unknown as RequestInit);
   }) as typeof fetch;
 };
