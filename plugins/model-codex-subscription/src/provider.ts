@@ -1,4 +1,4 @@
-import type { ModelEvent, ModelProvider, ModelRequest } from '@unagent/contracts';
+import { asModelNetwork, httpErrorOptions, ModelRequestError, type ModelEvent, type ModelProvider, type ModelRequest } from '@unagent/contracts';
 import { buildCodexBody } from './codex-messages.ts';
 import {
   CODEX_DEFAULT_BASE_URL,
@@ -47,7 +47,7 @@ export class CodexSubscriptionProvider implements ModelProvider {
     }
     if (!response.ok || response.body === null) {
       const detail = await response.text().catch(() => '');
-      throw new Error('model-codex-subscription: Codex backend ' + response.status + ' ' + detail.slice(0, 500));
+      throw new ModelRequestError('model-codex-subscription: Codex backend ' + response.status + ' ' + detail.slice(0, 500), httpErrorOptions(response, detail));
     }
     const state = createCodexStreamState();
     for await (const data of readSseData(response.body, signal)) {
@@ -61,7 +61,7 @@ export class CodexSubscriptionProvider implements ModelProvider {
 
   private async send(url: string, body: Record<string, unknown>, accessToken: string, accountId: string, signal: AbortSignal): Promise<Response> {
     const fetchImpl = this.options.fetch ?? fetch;
-    return fetchImpl(url, {
+    return asModelNetwork(fetchImpl(url, {
       method: 'POST',
       signal,
       headers: {
@@ -73,6 +73,6 @@ export class CodexSubscriptionProvider implements ModelProvider {
         originator: this.options.originator ?? 'codex_cli_rs',
       },
       body: JSON.stringify(body),
-    });
+    }));
   }
 };

@@ -7,6 +7,8 @@ export * from './loop.ts';
 export * from './messages.ts';
 export * from './mcp.ts';
 export * from './model.ts';
+export * from './model-error.ts';
+export * from './model-retry.ts';
 export * from './model-directory.ts';
 export * from './model-source.ts';
 export * from './mount.ts';

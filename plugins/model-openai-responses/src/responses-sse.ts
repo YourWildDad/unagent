@@ -21,6 +21,7 @@ export interface ResponsesStreamState {
   usage?: { input: number; output: number; cached?: number; reasoning?: number };
   usageEmitted: boolean;
   failed?: string;
+  failedCode?: unknown;
 }
 
 export interface ResponsesStreamStateOptions {
@@ -158,6 +159,7 @@ const noteFailure = (event: Record<string, unknown>, state: ResponsesStreamState
   const response = asRecord(event.response);
   const error = asRecord(response?.error) ?? asRecord(event.error);
   state.failed = typeof error?.message === 'string' ? error.message : 'Responses API stream failed';
+  state.failedCode = error?.code;
   return [];
 };
 
