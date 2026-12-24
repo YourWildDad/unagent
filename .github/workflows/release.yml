@@ -26,8 +26,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macos-14 was retired and its arm64 config no longer provisions.
-          - os: macos-15
+          # GitHub-hosted macos-15 arm64 capacity repeatedly leaves jobs
+          # queued until cancellation. Cross-build on the Intel runner until
+          # arm64 hosted capacity is reliably available again.
+          - os: macos-15-intel
             platform: darwin
             arch: arm64
             target: aarch64-apple-darwin
@@ -134,7 +136,8 @@ jobs:
     needs: package
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-15, macos-15-intel, windows-latest]
+        # Avoid the capacity-constrained macos-15 arm64 pool for release smoke.
+        os: [ubuntu-latest, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
