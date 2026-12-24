@@ -28,6 +28,10 @@ export const sessionConfigFromSettings = (settings: Settings): Partial<SessionCo
   ...(settings.selectedEffort === undefined ? {} : { initialEffort: settings.selectedEffort }),
   ...(settings.defaultPresentation === undefined ? {} : { defaultPresentation: settings.defaultPresentation }),
   ...(settings.disabledTools === undefined ? {} : { disabledTools: [...settings.disabledTools] }),
+  // Absent (unset or false) sends every tool schema; when on, the setting and its extra names are captured per session.
+  ...(settings.deferTools !== true ? {} : {
+    toolDeferral: { ...(settings.alwaysLoadedTools === undefined ? {} : { alwaysLoaded: [...settings.alwaysLoadedTools] }) },
+  }),
   ...(settings.steer?.envelope === undefined ? {} : { steerEnvelope: settings.steer.envelope }),
   // Session-scoped slice consumed by the memory-local prompt section and the
   // per-session tool hook. The store and scheduler stay process-level.
