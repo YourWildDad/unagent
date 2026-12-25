@@ -1,7 +1,8 @@
-import type { ToolDefinition } from '@unagent/contracts';
-import { FakeModel, callTool, echoTool, eventsOfType, say, testProfile } from '@unagent/testkit';
+import type { ToolDefinition, Workspace } from '@unagent/contracts';
+import { multiagentDefault } from '@unagent/plugin-multiagent-default';
+import { FakeModel, allowAll, callTool, echoTool, eventsOfType, say, servicePlugin, testProfile } from '@unagent/testkit';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createKernel, type Kernel } from '../src/index.ts';
+import { createKernel, type AgentCatalog, type Kernel } from '../src/index.ts';
 import { rankTools } from '../src/tools/tool-search-rank.ts';
 
 let kernel: Kernel | undefined;
@@ -93,6 +94,88 @@ describe('deferred tool loading', () => {
   });
 });
 
+const search = (query: string, id: string) => ({ type: 'tool.call' as const, id, name: 'tool_search', args: { query } });
+
+describe('deferred tool loading', () => {
+  it('logs a tool once when two searches in one message both load it', async () => {
+    const model = new FakeModel([
+      { events: [search('fetch', 'c1'), search('fetch a url', 'c2'), { type: 'finish', reason: 'tool_use' }] },
+      say('done'),
+    ]);
+    const session = await (await boot(model)).sessions.create({ cwd: '/w' });
+    await session.submit('go', 'test');
+    await session.whenIdle();
+
+    // The second search finds the tool already counted as loaded and writes no event of its own.
+    expect(eventsOfType(session.log.events, 'tool/loaded').map((event) => [event.callId, event.names])).toEqual([['c1', ['web_fetch']]]);
+    expect(toolNames(model, 1)).toEqual(['grep', 'tool_search', 'web_fetch']);
+  });
+
+  it('shows every tool directly where tool_search is not available', async () => {
+    // Left out here by disabled_tools; a narrowed subagent's tool list leaves it out the same way.
+    const model = new FakeModel([callTool('web_fetch', { text: 'x' }, 'c1'), say('done')]);
+    const { plugins } = testProfile({ model, tools: [fetchTool, searchTool, coreTool] });
+    kernel = await createKernel({ plugins, session: () => ({ toolDeferral: {}, disabledTools: ['tool_search'] }) });
+    const session = await kernel.sessions.create({ cwd: '/w' });
+    await session.submit('go', 'test');
+    await session.whenIdle();
+
+    expect(toolNames(model)).toEqual(['web_fetch', 'grep_tool_registry', 'grep']);
+    expect(eventsOfType(session.log.events, 'tool/result')[0]?.result.status).toBe('ok');
+    expect(model.requests[0]?.system).not.toContain('Deferred tools');
+  });
+
+  it('gives a subagent with a narrowed tool list its tools directly', async () => {
+    const workspace = servicePlugin('workspace', {
+      contract: 'workspace@1',
+      open: async (cwd): Promise<Workspace> => ({
+        root: cwd,
+        fs: { resolve: async (path) => (path === '.' ? cwd : path), readText: async () => '', writeText: async () => undefined, glob: async () => [] },
+        shell: { exec: async () => ({ exitCode: 0, stdout: '', stderr: '', timedOut: false }) },
+      }),
+    }, 'test-workspace-paths');
+    const child = new FakeModel([say('ok')]);
+    const catalog: AgentCatalog = { models: [{ name: 'cheap', description: 'cheap model', plugin: servicePlugin('model', child, 'cheap-model') }] };
+    const model = new FakeModel([
+      // The launcher has to load start_agent first, like any deferred tool.
+      callTool('tool_search', { query: 'start_agent' }, 'c0'),
+      callTool('start_agent', { task: 'x', name: 'w1', profile: { model: 'cheap' }, tools: ['echo', 'web_fetch'] }, 'c1'),
+      say('done'),
+    ]);
+    const { plugins } = testProfile({ model, tools: [fetchTool, echoTool, coreTool], approver: allowAll });
+    kernel = await createKernel({
+      plugins: [...plugins.filter((entry) => entry.plugin.name !== 'test-workspace'), workspace, { plugin: multiagentDefault }],
+      subagents: catalog,
+      session: () => ({ toolDeferral: {} }),
+    });
+    const session = await kernel.sessions.create({ cwd: '/w' });
+    await session.submit('go', 'test');
+    await session.whenIdle();
+
+    expect(eventsOfType(session.log.events, 'tool/result')[1]?.result.status).toBe('ok');
+    expect(toolNames(child)).toEqual(expect.arrayContaining(['echo', 'web_fetch']));
+    expect(toolNames(child)).not.toContain('tool_search');
+  });
+
+  it('keeps a session created with deferral off when it is resumed under the on default', async () => {
+    const first = new FakeModel([say('done')]);
+    const { plugins, store } = testProfile({ model: first, tools: [fetchTool, searchTool, coreTool] });
+    kernel = await createKernel({ plugins, session: () => ({ toolDeferral: null }) });
+    const session = await kernel.sessions.create({ cwd: '/w' });
+    const id = session.id;
+    await kernel.dispose();
+    kernel = undefined;
+
+    const second = new FakeModel([say('done')]);
+    const { plugins: again } = testProfile({ model: second, tools: [fetchTool, searchTool, coreTool], store });
+    kernel = await createKernel({ plugins: again, session: () => ({ toolDeferral: {} }) });
+    const { session: resumed } = await kernel.sessions.resume(id);
+    await resumed.submit('again', 'test');
+    await resumed.whenIdle();
+    expect(toolNames(second)).toEqual(['web_fetch', 'grep_tool_registry', 'grep']);
+  });
+});
+
 describe('tool search ranking', () => {
   it('ranks a name match over a description match and leaves out tools that match nothing', () => {
     expect(rankTools([fetchTool, searchTool, coreTool], 'grep').map((tool) => tool.name)).toEqual(['grep', 'grep_tool_registry']);
@@ -102,6 +185,10 @@ describe('tool search ranking', () => {
     expect(rankTools([fetchTool, searchTool, coreTool], 'calendar')).toEqual([]);
     expect(rankTools([fetchTool], 'text')).toEqual([fetchTool]);
     expect(rankTools([fetchTool], 'cp')).toEqual([]);
+    // The whole tool name is a search word too, as in Codex, so a camelCase name is found unsplit.
+    const camelTool: ToolDefinition = { ...echoTool, name: 'readPage', description: 'Opens a page.' };
+    expect(rankTools([camelTool, fetchTool], 'readPage')).toEqual([camelTool]);
+    expect(rankTools([camelTool, fetchTool], 'readpage')).toEqual([camelTool]);
     // A tool matching one word of two is not loaded next to one matching both.
     const listDir: ToolDefinition = { ...echoTool, name: 'list_dir', description: 'List one directory level.' };
     const taskList: ToolDefinition = { ...echoTool, name: 'task_list', description: 'List tasks.' };

@@ -60,7 +60,8 @@ export const rankTools = (tools: readonly ToolDefinition[], query: string): Tool
   if (words.length === 0) return [];
   const scored: Scored[] = [];
   for (const tool of tools) {
-    const name = tokenize(tool.name);
+    // Like Codex's search text: the whole name as well as its parts, so `readPage` matches whether or not it is split.
+    const name = [tool.name.toLowerCase(), ...tokenize(tool.name)];
     const parameters = parameterWords(tool.input);
     const description = wordsOf(tool.description);
     let weight = 0;

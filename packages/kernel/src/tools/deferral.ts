@@ -65,9 +65,9 @@ export class ToolDeferral {
     this.alwaysLoaded = new Set([...CORE_LOADED_TOOLS, ...(config?.alwaysLoaded ?? [])]);
   }
 
-  /** Rebuilds the loaded set from the session log; used when a session starts. */
+  /** Rebuilds the loaded set from the session log, a tool once even if two searches loaded it; used when a session starts. */
   restore(events: readonly SessionEvent[]): void {
-    this.loaded = events.flatMap((event) => (event.type === 'tool/loaded' ? event.names : []));
+    this.loaded = [...new Set(events.flatMap((event) => (event.type === 'tool/loaded' ? event.names : [])))];
   }
 
   /** True when the tool's schema goes into every request and it can be called without a search. */
@@ -90,9 +90,10 @@ export class ToolDeferral {
     if (!this.enabled) return { visible: [...tools], deferred: [] };
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
     const visible = tools.filter((tool) => this.isAlwaysLoaded(tool.name));
-    for (const name of this.loaded) {
+    for (const name of new Set(this.loaded)) {
       const tool = byName.get(name);
-      if (tool !== undefined && !this.isAlwaysLoaded(name)) visible.push(tool);
+      // A schema sent twice is refused by strict providers, so a tool joins a request once however often it was loaded.
+      if (tool !== undefined && !visible.includes(tool)) visible.push(tool);
     }
     return { visible, deferred: tools.filter((tool) => !visible.includes(tool)) };
   }
@@ -102,12 +103,17 @@ export class ToolDeferral {
     return `"${name}" is not loaded; call ${TOOL_SEARCH} with words that describe it to load its definition, then call it`;
   }
 
-  /** Marks tools loaded and logs the ones that were not, so the set survives a restart. */
+  /**
+   * Marks tools loaded and logs the ones that were not, so the set survives a
+   * restart. Calls of one message run in parallel, so a tool is counted as
+   * loaded before its event is written: a second search matching it at the
+   * same moment then finds it loaded and writes no second event.
+   */
   async load(names: readonly string[], log: EventLog, callId: CallId): Promise<string[]> {
     const added = names.filter((name) => !this.isCallable(name));
     if (added.length === 0) return added;
-    await log.append({ type: 'tool/loaded', callId: callId, names: [...added] });
     this.loaded = [...this.loaded, ...added];
+    await log.append({ type: 'tool/loaded', callId: callId, names: [...added] });
     return added;
   }
 }
@@ -125,7 +131,10 @@ export const startToolDeferral = (config: ToolDeferralConfig | null | undefined,
   if (scope.get('tools').get(TOOL_SEARCH) === undefined) {
     scope.defer(scope.get('tools').register(toolSearchTool(deferral, () => scope.get('tools'), log)));
   }
-  return deferral;
+  // As in Codex, tools are deferred only where the model can search for them: a
+  // session whose tool list leaves tool_search out (a narrowed subagent, or
+  // `disabled_tools`) shows every tool it has directly instead.
+  return scope.get('tools').get(TOOL_SEARCH) === undefined ? undefined : deferral;
 };
 
 /** `tool_search`: loads the deferred tools that best match a query. */

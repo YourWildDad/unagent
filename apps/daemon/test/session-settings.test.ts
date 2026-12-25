@@ -31,7 +31,8 @@ describe('sessionConfigFromSettings', () => {
     expect(sessionConfigFromSettings(parse(MODEL)).toolDeferral).toEqual({});
     expect(sessionConfigFromSettings(parse(`${MODEL}\n[agent]\ndefer_tools = true\nalways_loaded_tools = ["web_fetch", "web_fetch"]\n`)).toolDeferral).toEqual({ alwaysLoaded: ['web_fetch'] });
     // Off wins over the extra names, which then mean nothing.
-    expect(sessionConfigFromSettings(parse(`${MODEL}\n[agent]\ndefer_tools = false\nalways_loaded_tools = ["web_fetch"]\n`)).toolDeferral).toBeUndefined();
+    // Off is an explicit null, so a resumed session keeps it off over the on-by-default setting.
+    expect(sessionConfigFromSettings(parse(`${MODEL}\n[agent]\ndefer_tools = false\nalways_loaded_tools = ["web_fetch"]\n`)).toolDeferral).toBeNull();
     for (const bad of ['defer_tools = "true"', 'always_loaded_tools = ["web_*"]']) {
       expect(() => parse(`${MODEL}\n[agent]\n${bad}\n`)).toThrow(/agent\.(defer_tools must be true or false|always_loaded_tools must be a list of exact tool names)/);
     }
